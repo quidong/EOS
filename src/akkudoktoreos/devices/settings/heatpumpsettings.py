@@ -626,10 +626,11 @@ class HeatPumpOptimizationSettings(SettingsBaseModel):
         default=False,
         json_schema_extra={
             "description": (
-                "RL29 fork: PREHEAT (3) only in hours with enough forecast PV surplus "
-                "(PV minus household load, see preheat_min_pv_surplus_w). In every other "
-                "hour a planned PREHEAT runs as RAISED, so PREHEAT stores PV surplus "
-                "instead of becoming a permanent state."
+                "RL29 fork: PREHEAT (3) only in cheap hours: enough forecast PV surplus "
+                "(see preheat_min_pv_surplus_w) or a clearly low grid price (see "
+                "preheat_price_quantile). In every other hour a planned PREHEAT runs as "
+                "RAISED, so PREHEAT stores cheap energy instead of becoming a permanent "
+                "state or holding the room temperature."
             )
         },
     )
@@ -640,6 +641,30 @@ class HeatPumpOptimizationSettings(SettingsBaseModel):
             "description": (
                 "With preheat_planned_surplus_only: smallest forecast PV surplus of an "
                 "hour that allows PREHEAT [W]."
+            )
+        },
+    )
+    preheat_price_quantile: float = Field(
+        default=0.25,
+        ge=0,
+        le=1.0,
+        json_schema_extra={
+            "description": (
+                "With preheat_planned_surplus_only: PREHEAT is also allowed in the cheapest "
+                "share of the horizon's grid prices (0.25 = cheapest quarter, e.g. at night). "
+                "0 allows PREHEAT only with PV surplus."
+            )
+        },
+    )
+    preheat_min_price_advantage: float = Field(
+        default=0.1,
+        ge=0,
+        le=1.0,
+        json_schema_extra={
+            "description": (
+                "With preheat_planned_surplus_only: the price of a PREHEAT hour must also be "
+                "this share below the mean price of the horizon (0.1 = 10 %), so nothing is "
+                "stored when prices are flat."
             )
         },
     )

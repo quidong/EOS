@@ -48,13 +48,17 @@ def device(surplus_only: bool = True, **optimization: Any) -> HeatPumpCommonSett
     )
 
 
-def run_plan(settings: HeatPumpCommonSettings, surplus_w: Optional[list[float]] = SURPLUS_W):
+def run_plan(
+    settings: HeatPumpCommonSettings,
+    surplus_w: Optional[list[float]] = SURPLUS_W,
+    prices: Optional[list[float]] = None,
+):
     params = GeneticHeatPumpParameters(
         device_id="hp1", settings=settings, initial_room_c=19.8, initial_dhw_c=46.0
     )
     starts = [T0.add(hours=i) for i in range(SLOTS)]
     return build_run_plan(
-        params, starts, 1.0, [-2.0] * SLOTS, [0.0] * SLOTS, [0.0003] * SLOTS, surplus_w
+        params, starts, 1.0, [-2.0] * SLOTS, [0.0] * SLOTS, prices or [0.0003] * SLOTS, surplus_w
     )
 
 
@@ -189,3 +193,34 @@ def test_milp_model_keeps_preheat_without_the_setting():
     preheat = mc.modes.index(int(HeatingMode.PREHEAT))
     raised = mc.modes.index(int(HeatingMode.RAISED))
     assert all(mc.const_w[t][preheat] != pytest.approx(mc.const_w[t][raised]) for t in range(SLOTS))
+
+
+# Night valley: slots 0-1 cheap, rest expensive; no PV surplus at all.
+VALLEY = [0.00010, 0.00010] + [0.00040] * (SLOTS - 2)
+
+
+def test_cheap_slots_allow_preheat_without_surplus():
+    run = run_plan(device(), [0.0] * SLOTS, VALLEY)
+    assert locked(run) == [False, False] + [True] * (SLOTS - 2)
+
+
+def test_flat_prices_allow_nothing():
+    assert all(locked(run_plan(device(), [0.0] * SLOTS, [0.0003] * SLOTS)))
+
+
+def test_price_criterion_can_be_switched_off():
+    run = run_plan(device(preheat_price_quantile=0.0), [0.0] * SLOTS, VALLEY)
+    assert all(locked(run))
+
+
+def test_surplus_or_cheap_price_unlocks():
+    run = run_plan(device(), SURPLUS_W, VALLEY)
+    assert locked(run) == [False] * SURPLUS_SLOTS + [True] * (SLOTS - SURPLUS_SLOTS)
+    run = run_plan(device(), [0.0, 0.0, 0.0, 0.0, 3000.0, 0.0, 0.0, 0.0], VALLEY)
+    assert locked(run) == [False, False, True, True, False, True, True, True]
+
+
+def test_small_discount_is_not_cheap_enough():
+    prices = [0.00036, 0.00036] + [0.00040] * (SLOTS - 2)  # ~5 % below the mean
+    assert all(locked(run_plan(device(), [0.0] * SLOTS, prices)))
+    assert not all(locked(run_plan(device(preheat_min_price_advantage=0.0), [0.0] * SLOTS, prices)))

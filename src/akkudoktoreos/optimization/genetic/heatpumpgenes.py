@@ -1267,6 +1267,31 @@ def tail_electric_wh(
     return result
 
 
+def _preheat_price_limit(
+    price_per_wh: Sequence[float], quantile: float, min_advantage: float
+) -> Optional[float]:
+    """Highest price per Wh at which PREHEAT is still allowed (fork).
+
+    The limit is the ``quantile`` of the horizon's prices, but never above the horizon mean
+    reduced by ``min_advantage`` (share of the mean). With flat prices no hour is cheap
+    enough and the result is below every price.
+
+    Args:
+        price_per_wh: Grid price per control slot.
+        quantile: Share of the cheapest slots (0 disables the price criterion).
+        min_advantage: Required discount against the mean price (0.1 = 10 %).
+
+    Returns:
+        The price limit, or ``None`` when the price criterion is off or there are no prices.
+    """
+    prices = sorted(p for p in price_per_wh if p is not None and math.isfinite(p))
+    if quantile <= 0 or not prices:
+        return None
+    index = min(len(prices) - 1, max(0, math.ceil(quantile * len(prices)) - 1))
+    mean = sum(prices) / len(prices)
+    return min(prices[index], mean - abs(mean) * min_advantage)
+
+
 def build_run_plan(
     parameters: GeneticHeatPumpParameters,
     slot_starts: list[Any],
@@ -1400,21 +1425,32 @@ def build_run_plan(
 
     _apply_weather_warning(parameters, slot_starts, inputs, system)
 
-    # PREHEAT only with PV surplus (fork): other slots run a planned PREHEAT as RAISED.
+    # PREHEAT only in cheap hours (fork): PV surplus or a clearly low price. Other slots run a
+    # planned PREHEAT as RAISED (heat is not stored at high prices or just to hold the room).
     preheat_opt = settings.optimization
     if preheat_opt.preheat_planned_surplus_only and HeatingMode.PREHEAT in (
         preheat_opt.heating_modes
     ):
+        price_limit = _preheat_price_limit(
+            price_per_wh,
+            preheat_opt.preheat_price_quantile,
+            preheat_opt.preheat_min_price_advantage,
+        )
         locked_slots = 0
         for i, slot_input in enumerate(inputs):
             surplus_w = float(pv_surplus_w[i]) if pv_surplus_w and i < len(pv_surplus_w) else 0.0
-            if surplus_w < preheat_opt.preheat_min_pv_surplus_w:
+            cheap = (
+                price_limit is not None and i < len(price_per_wh) and price_per_wh[i] <= price_limit
+            )
+            if surplus_w < preheat_opt.preheat_min_pv_surplus_w and not cheap:
                 slot_input.preheat_locked = True
                 locked_slots += 1
         logger.info(
-            "Heat pump {}: PREHEAT only with at least {} W PV surplus, {} of {} slots locked.",
+            "Heat pump {}: PREHEAT only with at least {} W PV surplus or price <= {}, "
+            "{} of {} slots locked.",
             parameters.device_id,
             preheat_opt.preheat_min_pv_surplus_w,
+            price_limit,
             locked_slots,
             len(inputs),
         )

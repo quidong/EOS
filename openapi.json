@@ -8,7 +8,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "version": "v0.3.0.dev2611272391595221"
+    "version": "v0.3.0.dev2611292241269825"
   },
   "paths": {
     "/v1/measurement/battery-capacity/{battery_id}": {
@@ -13435,7 +13435,7 @@
           "preheat_planned_surplus_only": {
             "type": "boolean",
             "title": "Preheat Planned Surplus Only",
-            "description": "RL29 fork: PREHEAT (3) only in hours with enough forecast PV surplus (PV minus household load, see preheat_min_pv_surplus_w). In every other hour a planned PREHEAT runs as RAISED, so PREHEAT stores PV surplus instead of becoming a permanent state.",
+            "description": "RL29 fork: PREHEAT (3) only in cheap hours: enough forecast PV surplus (see preheat_min_pv_surplus_w) or a clearly low grid price (see preheat_price_quantile). In every other hour a planned PREHEAT runs as RAISED, so PREHEAT stores cheap energy instead of becoming a permanent state or holding the room temperature.",
             "default": false
           },
           "preheat_min_pv_surplus_w": {
@@ -13444,6 +13444,22 @@
             "title": "Preheat Min Pv Surplus W",
             "description": "With preheat_planned_surplus_only: smallest forecast PV surplus of an hour that allows PREHEAT [W].",
             "default": 1000.0
+          },
+          "preheat_price_quantile": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Preheat Price Quantile",
+            "description": "With preheat_planned_surplus_only: PREHEAT is also allowed in the cheapest share of the horizon's grid prices (0.25 = cheapest quarter, e.g. at night). 0 allows PREHEAT only with PV surplus.",
+            "default": 0.25
+          },
+          "preheat_min_price_advantage": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Preheat Min Price Advantage",
+            "description": "With preheat_planned_surplus_only: the price of a PREHEAT hour must also be this share below the mean price of the horizon (0.1 = 10 %), so nothing is stored when prices are flat.",
+            "default": 0.1
           },
           "dhw_modes": {
             "items": {

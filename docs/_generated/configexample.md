@@ -335,6 +335,8 @@
                        ],
                        "preheat_planned_surplus_only": false,
                        "preheat_min_pv_surplus_w": 1000.0,
+                       "preheat_price_quantile": 0.25,
+                       "preheat_min_price_advantage": 0.1,
                        "dhw_modes": [
                            0,
                            1,
