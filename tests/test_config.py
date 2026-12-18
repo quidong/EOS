@@ -1212,6 +1212,49 @@ class TestConfigEOSToConfigFile:
         assert config_path.exists()
         assert config_path.read_text().strip().startswith("{")
 
+    @pytest.mark.parametrize(
+        "distribution",
+        [
+            {
+                "kind": "water",
+                "emitter_type": "underfloor",
+                "water_capacity_j_per_k": 1.1e6,
+                "emitter_capacity_j_per_k": 1.26e7,
+                "water_to_emitter_conductance_w_per_k": 600.0,
+                "emitter_to_room_conductance_w_per_k": 1500.0,
+                "water_temperature_bounds": {"min_temperature_c": 15, "max_temperature_c": 45},
+                "emitter_temperature_bounds": {"min_temperature_c": 15, "max_temperature_c": 29},
+            },
+            {
+                "kind": "air",
+                "air_capacity_j_per_k": 2e5,
+                "air_temperature_bounds": {"min_temperature_c": 10, "max_temperature_c": 50},
+                "fan_levels": [{"level_id": "auto", "conductance_w_per_k": 300.0}],
+                "default_fan_level_id": "auto",
+            },
+        ],
+    )
+    def test_a_saved_thermal_distribution_can_be_read_again(self, config_eos, distribution):
+        """The kind of a distribution survives the save that leaves out default values."""
+        zone = {
+            "zone_id": "haus",
+            "room_temperature_measurement_key": "room",
+            "model_parameters": {
+                "room_loss_per_hour": 0.02,
+                "room_mass_exchange_per_hour": 0.5,
+                "mass_capacity_ratio": 2.0,
+                "heat_gain_kelvin_per_kwh": 0.1,
+            },
+            "distribution": distribution,
+        }
+        config_eos.merge_settings_from_dict({"thermal": {"zones": {"haus": zone}}})
+        config_eos.to_config_file()
+        data = json.loads(config_eos.general.config_file_path.read_text())
+        saved = data["thermal"]["zones"]["haus"]["distribution"]
+        assert saved["kind"] == distribution["kind"]
+        config_eos.merge_settings_from_dict({"thermal": data["thermal"]})
+        assert config_eos.thermal.zones["haus"].distribution.kind == distribution["kind"]
+
     def test_to_config_file_excludes_computed_fields(self, config_eos):
         config_path = config_eos.general.config_file_path
 

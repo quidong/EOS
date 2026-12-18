@@ -859,7 +859,24 @@ def settings_file_data(settings: "SettingsEOSDefaults") -> dict[str, Any]:
         section, key = path.split("/")
         if getattr(getattr(settings, section), key) is None:
             data.setdefault(section, {})[key] = None
+    _keep_distribution_kinds(settings, data)
     return data
+
+
+def _keep_distribution_kinds(settings: "SettingsEOSDefaults", data: dict[str, Any]) -> None:
+    """Write the kind of every thermal distribution, also where it is the default value.
+
+    The distribution of a zone is a union told apart by ``kind``; without it a saved file could
+    not be read again.
+    """
+    thermal = getattr(settings, "thermal", None)
+    zones = getattr(thermal, "zones", None) or {}
+    for zone_id, zone in zones.items():
+        distribution = getattr(zone, "distribution", None)
+        if distribution is None:
+            continue
+        saved = data.setdefault("thermal", {}).setdefault("zones", {}).setdefault(zone_id, {})
+        saved.setdefault("distribution", {})["kind"] = distribution.kind
 
 
 def remove_empty(obj: Any) -> Any:
