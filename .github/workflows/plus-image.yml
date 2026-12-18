@@ -61,10 +61,19 @@ jobs:
           set -o pipefail
           uv run pytest -q -rfE -n auto -m "not eos_server and not docs and not docker" 2>&1 | tee pytest-other.log
 
+      # EOS Control (Home Assistant integration): own environment with Home Assistant.
+      - name: EOS Control integration tests
+        run: |
+          set -o pipefail
+          python -m venv /tmp/havenv
+          /tmp/havenv/bin/pip install -q pytest-homeassistant-custom-component
+          cd integrations/homeassistant
+          /tmp/havenv/bin/python -m pytest -q -rfE tests 2>&1 | tee ../../pytest-ha.log
+
       - name: Report failed tests as annotations
         if: failure()
         run: |
-          for log in pytest-server.log pytest-other.log; do
+          for log in pytest-server.log pytest-other.log pytest-ha.log; do
             [ -f "$log" ] || continue
             grep -E '^(FAILED|ERROR) ' "$log" | head -40 | while IFS= read -r line; do
               echo "::error title=${log%.log}::${line:0:900}"
