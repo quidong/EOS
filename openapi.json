@@ -8,7 +8,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "version": "v0.4.1.dev2612181562657223"
+    "version": "v0.4.1.dev2612181610410468"
   },
   "paths": {
     "/v1/measurement/battery-capacity/{battery_id}": {
@@ -4161,6 +4161,120 @@
         ],
         "title": "AirFanLevel",
         "description": "Declared mixing conductance and optional continuous fan electricity.\n\nConductance is calibrated or measured effective heat exchange. It is not\nautomatically inferred from an appliance's nominal airflow or a fan command."
+      },
+      "ApplianceProfileLearningSettings": {
+        "properties": {
+          "power_measurement_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power Measurement Key",
+            "description": "Measurement key of the measured power of the appliance [W]. Defaults to '{device_id}.power' when null.",
+            "examples": [
+              null,
+              "washer.power"
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          },
+          "program_measurement_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Measurement Key",
+            "description": "Measurement key of a numeric code of the selected program (any stable number per program). Defaults to '{device_id}.program' when null.",
+            "examples": [
+              null,
+              "washer.program"
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          },
+          "learning_rate": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Learning Rate",
+            "description": "Weight of a new run when a learned profile is updated; the first runs are averaged equally.",
+            "default": 0.3,
+            "examples": [
+              0.3
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          },
+          "power_threshold_w": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Power Threshold W",
+            "description": "Power above which the appliance counts as running [W].",
+            "default": 20.0,
+            "examples": [
+              20.0
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          },
+          "duration_quantile": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.5,
+            "title": "Duration Quantile",
+            "description": "The planning length of a learned profile is this quantile of the recent run durations (1.0 = the longest run), so that a run planned against a deadline finishes in time even when the appliance takes longer than on average.",
+            "default": 0.8,
+            "examples": [
+              0.8,
+              1.0
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          },
+          "outlier_tolerance": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Outlier Tolerance",
+            "description": "Once a program has three learned runs, a run whose energy or duration deviates more than this fraction from the recent median is not learned (interrupted measurement, wrong program code). After three rejected runs in a row the next run is learned again. 0 disables the check.",
+            "default": 0.4,
+            "examples": [
+              0.4,
+              0
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          },
+          "program_max_age_seconds": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Program Max Age Seconds",
+            "description": "A program measurement older than this is ignored [s]; the configured load is planned then.",
+            "default": 86400,
+            "examples": [
+              86400
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApplianceProfileLearningSettings",
+        "description": "Learn the load profile of an appliance per program from measurements.\n\nFinished runs are detected in the measured power and stored per program code\nin ``<data folder>/appliance_profiles.json``. While the program measurement names a\nprogram with a learned profile, the appliance is planned with that profile instead\nof its configured load. See ``akkudoktoreos.devices.applianceprofiles``."
       },
       "BatteriesCommonSettings-Input": {
         "properties": {
@@ -11449,6 +11563,27 @@
               "OHMRAKEL42"
             ]
           },
+          "load_profile_learning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplianceProfileLearningSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Learn the load profile per program from the measured power and program code; null disables learning. A learned profile of the current program replaces the configured load in the planning.",
+            "examples": [
+              null,
+              {
+                "duration_quantile": 0.8,
+                "learning_rate": 0.3
+              }
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          },
           "schedule_mode": {
             "$ref": "#/components/schemas/ConsumerScheduleMode",
             "description": "Scheduling mode: ONCE (a single run within the horizon) or DAILY (one run per local calendar day with a feasible full run).",
@@ -11738,6 +11873,27 @@
               "OHMRAKEL42"
             ]
           },
+          "load_profile_learning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplianceProfileLearningSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Learn the load profile per program from the measured power and program code; null disables learning. A learned profile of the current program replaces the configured load in the planning.",
+            "examples": [
+              null,
+              {
+                "duration_quantile": 0.8,
+                "learning_rate": 0.3
+              }
+            ],
+            "x-scope": [
+              "OHMRAKEL42"
+            ]
+          },
           "schedule_mode": {
             "$ref": "#/components/schemas/ConsumerScheduleMode",
             "description": "Scheduling mode: ONCE (a single run within the horizon) or DAILY (one run per local calendar day with a feasible full run).",
@@ -12017,6 +12173,26 @@
               }
             ]
           },
+          "device_measurement_history_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Measurement History Keys",
+            "description": "Keys of 'device_measurement_entity_ids' whose Home Assistant history (every state change since the last import, at most 48 h) is imported instead of only the current state, e.g. the power of an appliance whose load profile is learned.",
+            "examples": [
+              [
+                "washer.power"
+              ]
+            ]
+          },
           "device_instruction_entity_ids": {
             "anyOf": [
               {
@@ -12222,6 +12398,26 @@
                 "battery1-soc-factor": "sensor.battery1_soc_factor",
                 "ev11-soc-factor": "sensor.ev11_soc_factor"
               }
+            ]
+          },
+          "device_measurement_history_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Measurement History Keys",
+            "description": "Keys of 'device_measurement_entity_ids' whose Home Assistant history (every state change since the last import, at most 48 h) is imported instead of only the current state, e.g. the power of an appliance whose load profile is learned.",
+            "examples": [
+              [
+                "washer.power"
+              ]
             ]
           },
           "device_instruction_entity_ids": {

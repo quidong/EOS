@@ -9,6 +9,7 @@ device starts at 0 % and a warning says so (as the former optimizer did).
 import itertools
 import math
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
 
 import pandas as pd
@@ -22,6 +23,7 @@ from akkudoktoreos.devices.appliancehistory import (
     count_of_day,
     run_ends,
 )
+from akkudoktoreos.devices.applianceprofiles import ApplianceProfileStore, detect_runs
 from akkudoktoreos.devices.appliancescheduling import (
     AppliancePlanInput,
     ApplianceTimes,
@@ -896,6 +898,92 @@ class DeviceResolver(ConfigMixin, MeasurementMixin):
             none_until = moment
         return *count_of_day([count for _, count in reports], num_cycles), none_until
 
+    async def _learned_profile(
+        self, device: HomeApplianceCommonSettings
+    ) -> HomeApplianceCommonSettings:
+        """Learn finished runs and plan the current program with its learned profile.
+
+        Without ``load_profile_learning``, without a fresh program measurement or without a
+        learned profile of that program the configured load is kept. A failure of the
+        learning is logged and never stops the planning.
+        """
+        learning = device.load_profile_learning
+        if learning is None:
+            return device
+        name = device.device_id
+        observation = self.grid.observation
+        since = observation.subtract(days=2)
+        store = ApplianceProfileStore(
+            Path(self.config.general.data_folder_path) / "appliance_profiles.json"
+        )
+
+        async def series(key: str, start: DateTime) -> list[tuple[Any, float]]:
+            dates, values = await self._history(key, start)
+            return [
+                (date, float(value))
+                for date, value in zip(dates, values)
+                if value is not None and value is not pd.NA and math.isfinite(float(value))
+            ]
+
+        try:
+            runs = detect_runs(
+                await series(learning.power_key(name), since),
+                await series(learning.program_key(name), since),
+                now=observation,
+                threshold_w=learning.power_threshold_w,
+                window_start=since,
+            )
+            outcome = store.learn(
+                name,
+                runs,
+                learning.learning_rate,
+                duration_quantile=learning.duration_quantile,
+                outlier_tolerance=learning.outlier_tolerance,
+            )
+            if outcome:
+                store.save()
+            for rejected in outcome.rejected_runs:
+                logger.warning(
+                    "Home appliance {}: run {} rejected as outlier, profile unchanged.",
+                    name,
+                    rejected,
+                )
+            for program in outcome.restarted:
+                logger.warning(
+                    "Home appliance {}: program {} deviated repeatedly; its profile starts over.",
+                    name,
+                    program,
+                )
+        except (OSError, ValueError, TypeError) as exc:
+            logger.warning("Home appliance {}: profile learning failed: {}", name, exc)
+        programs = await series(
+            learning.program_key(name),
+            observation.subtract(seconds=learning.program_max_age_seconds),
+        )
+        if not programs:
+            return device
+        value = programs[-1][1]
+        code = str(int(value)) if float(value).is_integer() else str(value)
+        entry = store.profile(name, code)
+        if not entry or not entry.get("power_w"):
+            return device
+        logger.info(
+            "Home appliance {}: learned profile of program {} ({} runs, {} Wh, {} min).",
+            name,
+            code,
+            entry.get("runs"),
+            entry.get("energy_wh"),
+            round((entry.get("duration_s") or 0) / 60),
+        )
+        data = device.model_dump(exclude=set(type(device).model_computed_fields))
+        data.update(
+            load_profile_power_w=[float(v) for v in entry["power_w"]],
+            load_profile_interval_seconds=int(entry["interval_seconds"]),
+            consumption_wh=None,
+            duration_h=None,
+        )
+        return type(device).model_validate(data)
+
     async def _appliance(self, device: HomeApplianceCommonSettings) -> Optional[AppliancePlanInput]:
         """Return the runs to plan of an appliance, None if it is left out.
 
@@ -908,6 +996,7 @@ class DeviceResolver(ConfigMixin, MeasurementMixin):
         configuration path: the field if it alone is the cause, else the appliance. The other
         devices are planned.
         """
+        device = await self._learned_profile(device)
         grid = self.grid
         started = await self._run_started(device, grid.observation)
         starts, reports, finished = await self._run_starts(device, grid.observation)

@@ -10,6 +10,7 @@ from pydantic import Field, computed_field, field_validator, model_validator
 from akkudoktoreos.config.configabc import (
     ConfigScope,
     CycleTimeWindowSequence,
+    SettingsBaseModel,
     TimeWindowSequence,
     to_site_datetime,
 )
@@ -20,6 +21,109 @@ from akkudoktoreos.devices.devicesabc import (
 )
 from akkudoktoreos.devices.settings.devicebasesettings import DevicesBaseSettings
 from akkudoktoreos.utils.datetimeutil import DateTime, compare_datetimes
+
+
+class ApplianceProfileLearningSettings(SettingsBaseModel):
+    """Learn the load profile of an appliance per program from measurements.
+
+    Finished runs are detected in the measured power and stored per program code
+    in ``<data folder>/appliance_profiles.json``. While the program measurement names a
+    program with a learned profile, the appliance is planned with that profile instead
+    of its configured load. See ``akkudoktoreos.devices.applianceprofiles``.
+    """
+
+    power_measurement_key: Optional[str] = Field(
+        default=None,
+        json_schema_extra={
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "description": (
+                "Measurement key of the measured power of the appliance [W]. "
+                "Defaults to '{device_id}.power' when null."
+            ),
+            "examples": [None, "washer.power"],
+        },
+    )
+    program_measurement_key: Optional[str] = Field(
+        default=None,
+        json_schema_extra={
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "description": (
+                "Measurement key of a numeric code of the selected program (any stable "
+                "number per program). Defaults to '{device_id}.program' when null."
+            ),
+            "examples": [None, "washer.program"],
+        },
+    )
+    learning_rate: float = Field(
+        default=0.3,
+        gt=0,
+        le=1,
+        json_schema_extra={
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "description": (
+                "Weight of a new run when a learned profile is updated; the first runs are "
+                "averaged equally."
+            ),
+            "examples": [0.3],
+        },
+    )
+    power_threshold_w: float = Field(
+        default=20.0,
+        ge=0,
+        json_schema_extra={
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "description": "Power above which the appliance counts as running [W].",
+            "examples": [20.0],
+        },
+    )
+    duration_quantile: float = Field(
+        default=0.8,
+        ge=0.5,
+        le=1.0,
+        json_schema_extra={
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "description": (
+                "The planning length of a learned profile is this quantile of the recent run "
+                "durations (1.0 = the longest run), so that a run planned against a deadline "
+                "finishes in time even when the appliance takes longer than on average."
+            ),
+            "examples": [0.8, 1.0],
+        },
+    )
+    outlier_tolerance: float = Field(
+        default=0.4,
+        ge=0,
+        json_schema_extra={
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "description": (
+                "Once a program has three learned runs, a run whose energy or duration "
+                "deviates more than this fraction from the recent median is not learned "
+                "(interrupted measurement, wrong program code). After three rejected runs in "
+                "a row the next run is learned again. 0 disables the check."
+            ),
+            "examples": [0.4, 0],
+        },
+    )
+    program_max_age_seconds: int = Field(
+        default=86400,
+        gt=0,
+        json_schema_extra={
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "description": (
+                "A program measurement older than this is ignored [s]; the configured load "
+                "is planned then."
+            ),
+            "examples": [86400],
+        },
+    )
+
+    def power_key(self, device_id: str) -> str:
+        """Measurement key of the power."""
+        return self.power_measurement_key or f"{device_id}.power"
+
+    def program_key(self, device_id: str) -> str:
+        """Measurement key of the program code."""
+        return self.program_measurement_key or f"{device_id}.program"
 
 
 class HomeApplianceCommonSettings(DevicesBaseSettings):
@@ -257,6 +361,18 @@ class HomeApplianceCommonSettings(DevicesBaseSettings):
             "examples": [900, 3600],
         },
     )
+    load_profile_learning: Optional[ApplianceProfileLearningSettings] = Field(
+        default=None,
+        json_schema_extra={
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "description": (
+                "Learn the load profile per program from the measured power and program "
+                "code; null disables learning. A learned profile of the current program "
+                "replaces the configured load in the planning."
+            ),
+            "examples": [None, {"learning_rate": 0.3, "duration_quantile": 0.8}],
+        },
+    )
     schedule_mode: ConsumerScheduleMode = Field(
         default=ConsumerScheduleMode.ONCE,
         json_schema_extra={
@@ -382,7 +498,13 @@ class HomeApplianceCommonSettings(DevicesBaseSettings):
     @property
     def measurement_keys(self) -> Optional[list[str]]:
         """Measurement keys for the home appliance stati that are measurements."""
-        return [
+        keys = [
             self.cycles_completed_measurement_key or f"{self.device_id}.cycles_completed",
             self.run_started_measurement_key or f"{self.device_id}.run_started_at",
         ]
+        if self.load_profile_learning is not None:
+            keys += [
+                self.load_profile_learning.power_key(self.device_id),
+                self.load_profile_learning.program_key(self.device_id),
+            ]
+        return keys

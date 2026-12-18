@@ -16,6 +16,7 @@
                "grid_import_emr_entity_ids": null,
                "pv_production_emr_entity_ids": null,
                "device_measurement_entity_ids": null,
+               "device_measurement_history_keys": null,
                "device_instruction_entity_ids": null,
                "solution_entity_ids": null
            },
@@ -190,6 +191,7 @@
                    "run_started_measurement_key": null,
                    "load_profile_power_w": null,
                    "load_profile_interval_seconds": null,
+                   "load_profile_learning": null,
                    "schedule_mode": "ONCE",
                    "time_windows": null,
                    "earliest_start_datetime": null,

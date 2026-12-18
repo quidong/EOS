@@ -12,7 +12,7 @@ from akkudoktoreos.adapter.adapterabc import AdapterProvider, instruction_payloa
 from akkudoktoreos.config.configabc import SettingsBaseModel
 from akkudoktoreos.core.coreabc import documentation_mode, get_adapter
 from akkudoktoreos.core.ems import EnergyManagementStage
-from akkudoktoreos.utils.datetimeutil import to_datetime
+from akkudoktoreos.utils.datetimeutil import DateTime, to_datetime
 
 # Supervisor API endpoint and token (injected automatically in add-on container)
 CORE_API = "http://supervisor/core/api"
@@ -24,6 +24,9 @@ HEADERS = {
 }
 
 HOMEASSISTANT_ENTITY_ID_PREFIX = "sensor.eos_"
+
+# Longest history imported for a key of device_measurement_history_keys [h].
+HISTORY_IMPORT_MAX_HOURS = 48
 
 
 def homeassistant_api(
@@ -159,6 +162,19 @@ class HomeAssistantAdapterCommonSettings(SettingsBaseModel):
         },
     )
 
+    device_measurement_history_keys: Optional[list[str]] = Field(
+        default=None,
+        json_schema_extra={
+            "description": (
+                "Keys of 'device_measurement_entity_ids' whose Home Assistant history (every "
+                "state change since the last import, at most "
+                f"{HISTORY_IMPORT_MAX_HOURS} h) is imported instead of only the current "
+                "state, e.g. the power of an appliance whose load profile is learned."
+            ),
+            "examples": [["washer.power"]],
+        },
+    )
+
     device_instruction_entity_ids: Optional[list[str]] = Field(
         default=None,
         json_schema_extra={
@@ -284,6 +300,7 @@ class HomeAssistantAdapterCommonSettings(SettingsBaseModel):
 
 class HomeAssistantAdapter(AdapterProvider):
     _legacy_device_measurement_key_warning_emitted: bool = PrivateAttr(default=False)
+    _history_imported: dict[str, DateTime] = PrivateAttr(default_factory=dict)
 
     @classmethod
     def provider_id(cls) -> str:
@@ -406,6 +423,51 @@ class HomeAssistantAdapter(AdapterProvider):
         else:
             debug_msg = f"Updated {entity_id} = {state_value}"
             logger.debug(debug_msg)
+
+    def get_entity_history(
+        self, entity_id: str, start: DateTime, end: DateTime
+    ) -> list[tuple[DateTime, float]]:
+        """Return the numeric state changes of an entity between start and end.
+
+        Raises:
+            ValueError: If Home Assistant rejects the request.
+        """
+        api, headers = self._api()
+        url = f"{api}/history/period/{start.isoformat()}"
+        params = {
+            "filter_entity_id": entity_id,
+            "end_time": end.isoformat(),
+            "minimal_response": "",
+            "no_attributes": "",
+            "significant_changes_only": "0",
+        }
+        resp = requests.get(url, headers=headers, params=params, timeout=30)
+        if not resp.ok:
+            raise ValueError(f"Failed to read the history of {entity_id}: {resp.text}")
+        samples: list[tuple[DateTime, float]] = []
+        for series in resp.json():
+            for item in series:
+                value = self._convert_entity_state(str(item.get("state", "")))
+                if isinstance(value, bool) or not isinstance(value, float):
+                    continue
+                stamp = item.get("last_changed") or item.get("last_updated")
+                if stamp:
+                    samples.append((to_datetime(stamp), value))
+        return samples
+
+    async def _import_entity_history(self, measurement_key: str, entity_id: str) -> int:
+        """Import every state change since the last import into a measurement key."""
+        end = to_datetime()
+        earliest = end.subtract(hours=HISTORY_IMPORT_MAX_HOURS)
+        start = self._history_imported.get(measurement_key, earliest)
+        if start < earliest:
+            start = earliest
+        samples = self.get_entity_history(entity_id, start, end)
+        for when, value in samples:
+            await self.measurement.update_value(when, measurement_key, value)
+        self._history_imported[measurement_key] = end
+        logger.debug(f"Imported {len(samples)} samples of {entity_id} into {measurement_key}")
+        return len(samples)
 
     def get_entity_state(self, entity_id: str) -> str:
         """Retrieve the current state of an entity from Home Assistant.
@@ -589,6 +651,7 @@ class HomeAssistantAdapter(AdapterProvider):
                     measurement_key,
                     entity_id,
                 ) in entity_ids.items():
+                    configured_key = measurement_key
                     resolved_measurement_key = self._resolve_device_measurement_key(
                         measurement_key, registered_measurement_keys
                     )
@@ -601,6 +664,23 @@ class HomeAssistantAdapter(AdapterProvider):
                             )
                             self._legacy_device_measurement_key_warning_emitted = True
                         measurement_key = resolved_measurement_key
+                    history_keys = (
+                        getattr(
+                            self.config.adapter.homeassistant,
+                            "device_measurement_history_keys",
+                            None,
+                        )
+                        or []
+                    )
+                    if entity_id and (
+                        configured_key in history_keys or measurement_key in history_keys
+                    ):
+                        # The state changes since the last import; the current state below
+                        # then marks the observation time.
+                        try:
+                            await self._import_entity_history(measurement_key, entity_id)
+                        except Exception as e:
+                            logger.error(f"{e}")
                     if entity_id:
                         try:
                             measurement_value = self._read_measurement_value(entity_id)
