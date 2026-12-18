@@ -49,6 +49,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# MCP server for EOS (python -m akkudoktoreos.mcp.main)
+mcp = [
+    "mcp==1.27.0",
+]
 dev = [
     # Pre-commit framework - basic package requirements handled by pre-commit itself
     # - pre-commit-hooks
@@ -209,6 +213,11 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "xprocess.*"
+ignore_missing_imports = true
+
+# Optional extra "mcp": not part of the dev environment of mypy.
+[[tool.mypy.overrides]]
+module = ["mcp.*"]
 ignore_missing_imports = true
 
 # These dependencies do not publish complete PEP 561 typing information.

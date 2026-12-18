@@ -115,6 +115,7 @@ jobs:
           push: true
           build-args: |
             BUILD_VERSION=${{ steps.names.outputs.version }}
+            EOS_EXTRAS=mcp
           tags: |
             ${{ steps.names.outputs.image }}:${{ steps.names.outputs.version }}
             ${{ steps.names.outputs.image }}:next-latest

@@ -33,8 +33,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Resolve and install dependencies from the lock file first. This layer stays
 # cached as long as pyproject.toml / uv.lock are unchanged.
 COPY pyproject.toml uv.lock ./
+# Optional extras of the project, e.g. "mcp" for the MCP server (empty: none).
+ARG EOS_EXTRAS=
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-dev --no-install-project ${EOS_EXTRAS:+--extra ${EOS_EXTRAS}}
 
 # The package metadata references the README and license files.
 COPY README.md LICENSE NOTICE ./
@@ -45,7 +47,7 @@ ARG BUILD_VERSION=dev
 ENV EOS_BUILD_VERSION=${BUILD_VERSION}
 # Install the project in editable mode. The runtime stage copies its sources.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-dev ${EOS_EXTRAS:+--extra ${EOS_EXTRAS}}
 
 
 FROM ${BUILD_FROM:-python:${PYTHON_VERSION}-slim} AS runtime

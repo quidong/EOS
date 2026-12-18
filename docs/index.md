@@ -61,6 +61,7 @@ akkudoktoreos/prediction.md
 akkudoktoreos/pvakkuadapt.md
 akkudoktoreos/measurement.md
 akkudoktoreos/integration.md
+akkudoktoreos/mcp.md
 akkudoktoreos/logging.md
 akkudoktoreos/database.md
 akkudoktoreos/adapter.md
