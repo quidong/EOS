@@ -127,7 +127,7 @@ def parse_plan(
         ValueError: The solution does not contain the device.
     """
     generated = _parse_dt(solution.get("generated_at"))
-    rows = (solution.get("solution") or {}).get("data") or {}
+    rows = solution_rows(solution)
     key = f"{device_id}_heating_mode"
     zone_prefix = f"{device_id}_zone_"
     zone_suffix = "_heating_mode"
@@ -163,6 +163,25 @@ def parse_plan(
             raise ValueError(f"EOS plan contains no heat pump '{device_id}'.")
     slots.sort(key=lambda s: s.start)
     return Plan(generated_at=generated, slots=slots)
+
+
+def solution_rows(solution: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Plan columns per slot from both frames of the EOS solution.
+
+    Upstream EOS puts the thermal plan (``<id>_planned_heat_w``, ``<id>_room_temperature_c``)
+    into ``prediction``, the battery and grid plan into ``solution``. A column in both
+    frames is taken from ``solution``.
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    for part in ("prediction", "solution"):
+        frame = solution.get(part)
+        data = frame.get("data") if isinstance(frame, dict) else None
+        if not isinstance(data, dict):
+            continue
+        for stamp, row in data.items():
+            if isinstance(row, dict):
+                merged.setdefault(stamp, {}).update(row)
+    return merged
 
 
 def _derive_from_heat(

@@ -436,14 +436,29 @@ def test_zone_measurements_for_eos():
 
 
 def upstream_solution(heat, room, rod=None):
+    """Solution as upstream EOS returns it: the thermal plan is in ``prediction``."""
     start = NOW.replace(minute=0)
-    data = {}
+    thermal, grid = {}, {}
     for i, (q, t) in enumerate(zip(heat, room)):
+        stamp = (start + timedelta(minutes=15 * i)).isoformat()
         row = {"hp1_planned_heat_w": float(q), "hp1_room_temperature_c": float(t)}
         if rod is not None:
             row["rod_planned_heat_w"] = float(rod[i])
-        data[(start + timedelta(minutes=15 * i)).isoformat()] = row
-    return {"generated_at": NOW.isoformat(), "solution": {"data": data}}
+        thermal[stamp] = row
+        grid[stamp] = {"grid_consumption_energy_wh": 100.0, "costs_amt": 0.03}
+    return {
+        "generated_at": NOW.isoformat(),
+        "solution": {"data": grid},
+        "prediction": {"data": thermal},
+    }
+
+
+def test_solution_rows_merge_both_frames():
+    sol = upstream_solution([1000.0], [21.0])
+    rows = logic.solution_rows(sol)
+    (row,) = rows.values()
+    assert row["hp1_planned_heat_w"] == 1000.0
+    assert row["grid_consumption_energy_wh"] == 100.0
 
 
 def test_modes_follow_the_planned_heat_and_room():
