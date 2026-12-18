@@ -10,8 +10,9 @@
 #
 # The plan sensor keeps the slots of the last 24 hours as they were last planned
 # ("plan vs. actual"); "hourly" holds the energies per hour in kWh, "data" the slots.
-# The history sensors need EOS with the history recorder (database.history); otherwise
-# they are unavailable and the history cards stay empty.
+# The history sensors need the recorder and at least one "actual" entity in the options of
+# EOS Control (meters, room temperature); otherwise they are unavailable and the history
+# cards stay empty.
 
 title: EOS
 path: eos-charts
@@ -253,18 +254,21 @@ sections:
         content: >-
           {% set k = state_attr('sensor.eos_history', 'kpi') or {} %}
           {% set p = state_attr('sensor.eos_history', 'plan') or {} %}
-          **Last plan:** {{ p.get('algorithm', '–') }}, planned {{ p.get('plan_net_amt', '–') }} €
-          net, self-consumption baseline {{ p.get('baseline_net_amt', '–') }} €,
-          **saving {{ p.get('saving_vs_baseline_amt', '–') }} €**
+          **Next 24 h:** planned {{ p.get('planned_net_amt', '–') }} € net,
+          plain self-consumption {{ p.get('baseline_net_amt', '–') }} €,
+          **saving {{ p.get('saving_amt', '–') }} €**
 
-          | Series | Lead | MAE | Bias |
+          Last {{ state_attr('sensor.eos_history', 'days_window') }} days, forecasts
+          {{ state_attr('sensor.eos_history', 'forecast_lead_h') }} h ahead:
+
+          | Series | Hours | MAE | Bias |
           |---|---|---|---|
-          {% for key in k.keys() | select('search', '_mae_') | sort %}{% set name = key.split('_mae_')[0] %}{% set lead = key.split('_mae_')[1] %}| {{ name }} | {{ lead }} | {{ k[key] }} | {{ k.get(name ~ '_bias_' ~ lead) }} |
+          {% for key in k.keys() | select('search', '_mae$') | sort %}{% set name = key[:-4] %}| {{ name }} | {{ k.get(name ~ '_n') }} | {{ k[key] }} | {{ k.get(name ~ '_bias') }} |
           {% endfor %}
       - type: custom:apexcharts-card
         header:
           show: true
-          title: "PV: forecast (6 h ahead) vs. actual"
+          title: "PV: forecast vs. actual"
         graph_span: 72h
         span:
           end: hour
@@ -287,7 +291,7 @@ sections:
             color: "#f2c94c"
             yaxis_id: kwh
             data_generator: |
-              return (entity.attributes.data || []).filter(r => r.pv_actual != null).map(r => [new Date(r.hour).getTime(), r.pv_actual / 1000]);
+              return (entity.attributes.data || []).filter(r => r.pv_actual != null).map(r => [new Date(r.t).getTime(), r.pv_actual]);
           - entity: sensor.eos_history_hours
             name: Forecast
             type: line
@@ -296,11 +300,11 @@ sections:
             color: "#c25f12"
             yaxis_id: kwh
             data_generator: |
-              return (entity.attributes.data || []).filter(r => r.pv_predicted != null).map(r => [new Date(r.hour).getTime(), r.pv_predicted / 1000]);
+              return (entity.attributes.data || []).filter(r => r.pv_predicted != null).map(r => [new Date(r.t).getTime(), r.pv_predicted]);
       - type: custom:apexcharts-card
         header:
           show: true
-          title: "House load: forecast (6 h ahead) vs. actual"
+          title: "House load: forecast vs. actual"
         graph_span: 72h
         span:
           end: hour
@@ -323,7 +327,7 @@ sections:
             color: "#5b8def"
             yaxis_id: kwh
             data_generator: |
-              return (entity.attributes.data || []).filter(r => r.load_actual != null).map(r => [new Date(r.hour).getTime(), r.load_actual / 1000]);
+              return (entity.attributes.data || []).filter(r => r.load_actual != null).map(r => [new Date(r.t).getTime(), r.load_actual]);
           - entity: sensor.eos_history_hours
             name: Forecast
             type: line
@@ -332,11 +336,11 @@ sections:
             color: "#2f5fbf"
             yaxis_id: kwh
             data_generator: |
-              return (entity.attributes.data || []).filter(r => r.load_predicted != null).map(r => [new Date(r.hour).getTime(), r.load_predicted / 1000]);
+              return (entity.attributes.data || []).filter(r => r.load_predicted != null).map(r => [new Date(r.t).getTime(), r.load_predicted]);
       - type: custom:apexcharts-card
         header:
           show: true
-          title: Realised net grid costs per day and algorithm
+          title: Net grid costs per day, realised and planned
         graph_span: 30d
         span:
           end: day
@@ -353,16 +357,18 @@ sections:
             decimals: 2
         series:
           - entity: sensor.eos_history
-            name: GENETIC
+            name: Realised
             type: column
             color: "#5b8def"
             yaxis_id: eur
             data_generator: |
-              return (entity.attributes.days || []).filter(r => r.algorithm === 'GENETIC').map(r => [new Date(r.day + 'T12:00:00').getTime(), r.net_amt]);
+              return (entity.attributes.days || []).filter(r => r.net_amt != null).map(r => [new Date(r.date + 'T12:00:00').getTime(), r.net_amt]);
           - entity: sensor.eos_history
-            name: MILP
-            type: column
+            name: Planned
+            type: line
+            curve: stepline
+            stroke_width: 2
             color: "#2e9e6b"
             yaxis_id: eur
             data_generator: |
-              return (entity.attributes.days || []).filter(r => r.algorithm === 'MILP').map(r => [new Date(r.day + 'T12:00:00').getTime(), r.net_amt]);
+              return (entity.attributes.days || []).filter(r => r.planned_net_amt != null).map(r => [new Date(r.date + 'T12:00:00').getTime(), r.planned_net_amt]);

@@ -20,10 +20,19 @@ from homeassistant.util import dt as dt_util
 
 from .charts import Charts, PlanMemory, build_charts, parse_time
 from .const import (
+    CONF_ACTUAL_EXPORT,
+    CONF_ACTUAL_HEAT_PUMP,
+    CONF_ACTUAL_IMPORT,
+    CONF_ACTUAL_LOAD,
+    CONF_ACTUAL_PV,
+    CONF_ACTUAL_ROD,
+    CONF_ACTUAL_ROOM,
     CONF_AIRING_RUN_ON,
     CONF_EOS_DEVICE,
+    CONF_FORECAST_LEAD,
     CONF_HEATING_SEASON_ENTITY,
     CONF_HEATING_SEASON_STATES,
+    CONF_HISTORY_DAYS,
     CONF_HOLIDAY_DHW_LEAD,
     CONF_HOLIDAY_ENTITY,
     CONF_HOLIDAY_FLOOR,
@@ -78,6 +87,15 @@ from .devices import (
     find,
     parse_devices,
 )
+from .history import (
+    HistoryPair,
+    LeadMemory,
+    daily_costs,
+    hour_rows,
+    plan_outlook,
+    statistic_rows,
+    summarize,
+)
 from .instructions import active_instructions
 from .learning import (
     KIND_LOCK,
@@ -101,15 +119,22 @@ from .logic import (
 )
 from .manual import ManualState
 from .measurements import heat_pump_values, payload, state_value, zone_values
-from .plan_statistics import PLAN_STATISTICS, completed_hours, statistic_id
+from .plan_statistics import (
+    FORECAST_STATISTICS,
+    PLAN_STATISTICS,
+    PRICE_MEAN_KEYS,
+    PRICE_STATISTICS,
+    PlanStatistic,
+    completed_hours,
+    statistic_id,
+)
 from .repairs import set_issue
 
 _LOGGER = logging.getLogger(__name__)
 STORAGE_VERSION = 1
 RESTART_STAMP_S = 60.0
 HISTORY_INTERVAL = timedelta(minutes=15)
-HISTORY_SUMMARY_PATH = "/v1/energy-management/history/summary"
-HISTORY_HOURS_PATH = "/v1/energy-management/history/hours"
+HISTORY_HOURS = 72
 DEVICES_PATH = "/v1/config/devices"
 PLAN_PATH = "/v1/energy-management/plan"
 MEASUREMENT_PATH = "/v1/measurement/data"
@@ -127,7 +152,7 @@ class ControlData:
     comfort_events: int = 0
     charts: Charts = field(default_factory=Charts)
     history: Optional[dict[str, Any]] = None
-    """``/history/summary`` of EOS (key figures); None = not available (e.g. upstream EOS)."""
+    """Key figures from the recorder; None = no actual entity configured or no recorder."""
     history_hours: Optional[dict[str, Any]] = None
     devices: dict[str, Optional[DeviceState]] = field(default_factory=dict)
     """Planned state per added EOS device (subentry); None = not in a valid plan."""
@@ -139,6 +164,10 @@ class ControlData:
     columns: Optional[dict[str, Any]] = None
     """Plan columns of the current slot (``<device>_heating_mode`` ...); None = no valid plan."""
     holiday: bool = False
+
+
+def _iso(value: Optional[datetime]) -> Optional[str]:
+    return value.isoformat() if value is not None else None
 
 
 class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
@@ -176,12 +205,15 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
         self._push_ok_at: Optional[datetime] = None
         self._push_error: Optional[str] = None
         self._stats_until: Optional[datetime] = None
+        self.forecast_memory = LeadMemory(lead_hours=float(self.option(CONF_FORECAST_LEAD)))
+        self.price_memory = LeadMemory(lead_hours=0.0)
+        self._forecast_stats_until: Optional[datetime] = None
+        self._price_stats_until: Optional[datetime] = None
         self.eos_version: Optional[str] = None
         self._memory_generated: Optional[datetime] = None
         self._history: Optional[dict[str, Any]] = None
         self._history_hours: Optional[dict[str, Any]] = None
         self._history_at: Optional[datetime] = None
-        self._history_supported = True
         self._humidity_since: dict[str, datetime] = {}
         self._setpoints: dict[str, Optional[float]] = {}
         self._presets: dict[str, Optional[str]] = {}
@@ -221,6 +253,12 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
             self.memory.generated_at = parse_time(stored.get("plan_generated_at"))
             self.manual = ManualState.from_dict(stored.get("manual"))
             self._stats_until = parse_time(stored.get("statistics_until"))
+            self.forecast_memory = LeadMemory.from_list(
+                stored.get("forecast_memory"), float(self.option(CONF_FORECAST_LEAD))
+            )
+            self.price_memory = LeadMemory.from_list(stored.get("price_memory"), 0.0)
+            self._forecast_stats_until = parse_time(stored.get("forecast_statistics_until"))
+            self._price_stats_until = parse_time(stored.get("price_statistics_until"))
             self._loaded = True
         now = dt_util.now()
         manual_changed = self.manual.expire(now)
@@ -242,20 +280,26 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
         heat_pump = self.heat_pump_id
         if heat_pump and self.eos_devices and find(self.eos_devices, heat_pump) is None:
             error = f"heat pump '{heat_pump}' not in the EOS configuration"
+        memory_changed = False
         charts = build_charts(
             solution,
             heat_pump,
             self.memory,
             now,
             dt_util.get_default_time_zone(),
+            str(self.option(CONF_ROD_DEVICE) or ""),
         )
-        memory_changed = charts.generated_at is not None and charts.generated_at != (
-            self._memory_generated
+        if solution is not None and charts.forecast:
+            if self.forecast_memory.update(charts.forecast, now):
+                memory_changed = True
+            if self.price_memory.update(charts.forecast, now):
+                memory_changed = True
+        memory_changed = memory_changed or (
+            charts.generated_at is not None and charts.generated_at != self._memory_generated
         )
         if memory_changed:
             self._memory_generated = charts.generated_at
-        if solution is not None:  # EOS down: no further requests that would time out
-            await self._update_history(now)
+        await self._update_history(now, charts)
         data = ControlInput(
             now=now,
             plan=plan,
@@ -339,6 +383,10 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
             ),
             "manual": self.manual.as_dict(),
             "statistics_until": self._stats_until.isoformat() if self._stats_until else None,
+            "forecast_memory": self.forecast_memory.as_list(),
+            "price_memory": self.price_memory.as_list(),
+            "forecast_statistics_until": _iso(self._forecast_stats_until),
+            "price_statistics_until": _iso(self._price_stats_until),
         }
 
     # ------------------------------------------------------------------
@@ -439,17 +487,47 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
     # ------------------------------------------------------------------
 
     def _write_statistics(self, now: datetime, charts: Charts) -> None:
+        """Completed hours of plan, forecasts and prices as external statistics."""
         if "recorder" not in self.hass.config.components:
             return
-        hours = completed_hours(
-            self.memory.series(),
-            dt_util.get_default_time_zone(),
-            charts.slot_minutes,
-            now,
-            self._stats_until,
+        tz = dt_util.get_default_time_zone()
+        self._stats_until = self._write_group(
+            PLAN_STATISTICS, "plan", self.memory.series(), charts, now, tz, self._stats_until
         )
+        self._forecast_stats_until = self._write_group(
+            FORECAST_STATISTICS,
+            "forecast",
+            self.forecast_memory.series(),
+            charts,
+            now,
+            tz,
+            self._forecast_stats_until,
+        )
+        self._price_stats_until = self._write_group(
+            PRICE_STATISTICS,
+            "forecast",
+            self.price_memory.series(),
+            charts,
+            now,
+            tz,
+            self._price_stats_until,
+            PRICE_MEAN_KEYS,
+        )
+
+    def _write_group(
+        self,
+        stats: tuple[PlanStatistic, ...],
+        prefix: str,
+        series: list[dict[str, Any]],
+        charts: Charts,
+        now: datetime,
+        tz: Any,
+        until: Optional[datetime],
+        mean_keys: tuple[str, ...] = ("room_c", "dhw_c"),
+    ) -> Optional[datetime]:
+        hours = completed_hours(series, tz, charts.slot_minutes, now, until, mean_keys)
         if not hours:
-            return
+            return until
         from homeassistant.components.recorder.models import (
             StatisticData,
             StatisticMeanType,
@@ -460,7 +538,7 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
         )
 
         heat_pump = self.heat_pump_id
-        for stat in PLAN_STATISTICS:
+        for stat in stats:
             if stat.heat_pump and not heat_pump:
                 continue
             rows = [
@@ -481,13 +559,13 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
                 has_sum=False,
                 name=name,
                 source=DOMAIN,
-                statistic_id=statistic_id(DOMAIN, stat, heat_pump),
+                statistic_id=statistic_id(DOMAIN, stat, heat_pump, prefix),
                 unit_class=stat.unit_class,
                 unit_of_measurement=stat.unit,
             )
             async_add_external_statistics(self.hass, metadata, rows)
-        self._stats_until = max(h["start"] for h in hours)
         self._store.async_delay_save(self._stored, 30)
+        return max(h["start"] for h in hours)
 
     # ------------------------------------------------------------------
     # Repairs
@@ -666,30 +744,117 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
             return None, solution, str(exc)
 
     # ------------------------------------------------------------------
-    # History (earlier fork rl29/main: /v1/energy-management/history/...)
+    # History from the recorder (replaces the TimescaleDB of the earlier fork)
     # ------------------------------------------------------------------
 
-    async def _update_history(self, now: datetime) -> None:
-        """Fetch the history key figures every ``HISTORY_INTERVAL``.
+    def _stat(self, stats: tuple[PlanStatistic, ...], key: str, prefix: str) -> str:
+        stat = next(s for s in stats if s.key == key)
+        return statistic_id(DOMAIN, stat, self.heat_pump_id, prefix)
 
-        An EOS without the history endpoints (404) is asked once; the history sensors
-        then stay unavailable. Other errors keep the last values until the next try.
+    def history_pairs(self) -> list[HistoryPair]:
+        """Forecast/plan statistics and the configured actual entities they are judged by."""
+        candidates = (
+            ("pv", FORECAST_STATISTICS, "pv", "forecast", CONF_ACTUAL_PV, "energy"),
+            ("load", FORECAST_STATISTICS, "load", "forecast", CONF_ACTUAL_LOAD, "energy"),
+            ("plan_import", PLAN_STATISTICS, "grid_import", "plan", CONF_ACTUAL_IMPORT, "energy"),
+            ("plan_export", PLAN_STATISTICS, "grid_export", "plan", CONF_ACTUAL_EXPORT, "energy"),
+            ("plan_rod", PLAN_STATISTICS, "rod_energy", "plan", CONF_ACTUAL_ROD, "energy"),
+        )
+        pairs = [
+            HistoryPair(name, self._stat(stats, key, prefix), str(self.option(option)), kind)
+            for name, stats, key, prefix, option, kind in candidates
+            if self.option(option)
+        ]
+        if self.heat_pump_id:
+            for name, key, option, kind in (
+                ("plan_heat_pump", "heat_pump_energy", CONF_ACTUAL_HEAT_PUMP, "energy"),
+                ("plan_room", "room_temperature", CONF_ACTUAL_ROOM, "level"),
+            ):
+                if self.option(option):
+                    pairs.append(
+                        HistoryPair(
+                            name,
+                            self._stat(PLAN_STATISTICS, key, "plan"),
+                            str(self.option(option)),
+                            kind,
+                        )
+                    )
+        return pairs
+
+    async def _update_history(self, now: datetime, charts: Charts) -> None:
+        """Key figures from the recorder every ``HISTORY_INTERVAL``.
+
+        Needs the recorder and at least one actual entity in the options; otherwise the
+        history sensors stay unavailable. Errors keep the last values until the next try.
         """
-        if not self._history_supported:
+        pairs = self.history_pairs()
+        if "recorder" not in self.hass.config.components or not pairs:
+            self._history = self._history_hours = None
             return
         if self._history_at is not None and now - self._history_at < HISTORY_INTERVAL:
             return
         self._history_at = now
-        summary, status = await self._get_json(HISTORY_SUMMARY_PATH)
-        if status == 404:
-            self._history_supported = False
-            self._history = self._history_hours = None
+        days = int(self.option(CONF_HISTORY_DAYS))
+        price = self._stat(PRICE_STATISTICS, "price_import", "forecast")
+        feed_in = self._stat(PRICE_STATISTICS, "price_export", "forecast")
+        kinds = {p.actual: p.kind for p in pairs}
+        ids = sorted({p.predicted for p in pairs} | set(kinds) | {price, feed_in})
+        try:
+            series = await self._statistics(ids, kinds, now - timedelta(days=days + 1), now)
+        except Exception as exc:  # recorder errors must not stop the control
+            _LOGGER.warning("EOS Control: history from the recorder failed: %s", exc)
+            if self._history is not None:
+                self._history["last_error"] = str(exc)
             return
-        if summary is not None:
-            self._history = summary
-        hours, _ = await self._get_json(HISTORY_HOURS_PATH)
-        if hours is not None:
-            self._history_hours = hours
+        tz = dt_util.get_default_time_zone()
+        by_name = {p.name: p for p in pairs}
+        empty = HistoryPair("", "", "")
+        costs = daily_costs(
+            series,
+            by_name.get("plan_import", empty).actual,
+            by_name.get("plan_export", empty).actual,
+            self._stat(PLAN_STATISTICS, "grid_import", "plan"),
+            self._stat(PLAN_STATISTICS, "grid_export", "plan"),
+            price,
+            feed_in,
+            tz,
+            now.astimezone(tz).date(),
+        )[-days:]
+        self._history = summarize(
+            series,
+            pairs,
+            now=now,
+            tz=tz,
+            days=days,
+            lead_hours=float(self.option(CONF_FORECAST_LEAD)),
+            costs=costs,
+            outlook=plan_outlook(charts.plan, charts.forecast, now),
+        )
+        self._history_hours = {
+            "state": now.isoformat(),
+            "data": hour_rows(series, pairs, now, HISTORY_HOURS),
+            "last_error": None,
+        }
+
+    async def _statistics(
+        self, ids: list[str], kinds: dict[str, str], start: datetime, end: datetime
+    ) -> dict[str, dict[datetime, float]]:
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.statistics import (
+            statistics_during_period,
+        )
+
+        result = await get_instance(self.hass).async_add_executor_job(
+            statistics_during_period,
+            self.hass,
+            start,
+            end,
+            set(ids),
+            "hour",
+            {"energy": "kWh", "temperature": "°C"},
+            {"mean", "change"},
+        )
+        return statistic_rows(result, kinds)
 
     async def _get_json(self, path: str) -> tuple[Optional[dict[str, Any]], Optional[int]]:
         session = async_get_clientsession(self.hass)

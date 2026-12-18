@@ -44,7 +44,14 @@
           "heating_season_entity": "Betriebsart / Heizsaison",
           "sg_actual_entity": "Aktueller SG-Ready-Zustand",
           "zone_allowed_entity": "Zonen-Absenkung erlaubt",
-          "reduction_lock_entity": "Absenkung gesperrt bis"
+          "reduction_lock_entity": "Absenkung gesperrt bis",
+          "actual_pv_entity": "Ist: Zähler PV-Energie (Historie)",
+          "actual_load_entity": "Ist: Zähler Hausverbrauch (Historie)",
+          "actual_import_entity": "Ist: Zähler Netzbezug (Historie)",
+          "actual_export_entity": "Ist: Zähler Einspeisung (Historie)",
+          "actual_heat_pump_entity": "Ist: Zähler Wärmepumpe (Historie)",
+          "actual_rod_entity": "Ist: Zähler Heizstab (Historie)",
+          "actual_room_entity": "Ist: Raumtemperatur (Historie)"
         }
       },
       "rules": {
@@ -69,7 +76,9 @@
           "measurement_interval_min": "Messwerte senden alle",
           "plan_entities": "Plan-Spalten als Entitäten (sensor.eos_…)",
           "room_target_c": "Raumziel (Upstream-EOS: Modus aus der geplanten Wärme)",
-          "rod_device_id": "Heizstab-Quelle in EOS (Upstream-EOS, leer = keiner)"
+          "rod_device_id": "Heizstab-Quelle in EOS (Upstream-EOS, leer = keiner)",
+          "history_days": "Historie: Tage für die Kennzahlen",
+          "forecast_lead_hours": "Historie: Vorlaufzeit der Prognose (h)"
         }
       },
       "measurements": {

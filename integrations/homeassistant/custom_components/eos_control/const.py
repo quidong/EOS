@@ -22,6 +22,14 @@ CONF_HEATING_SEASON_STATES = "heating_season_states"
 CONF_SG_ACTUAL_ENTITY = "sg_actual_entity"
 CONF_ZONE_ALLOWED_ENTITY = "zone_allowed_entity"
 CONF_REDUCTION_LOCK_ENTITY = "reduction_lock_entity"
+# Options: actual values for the history (meters and sensors in the recorder)
+CONF_ACTUAL_PV = "actual_pv_entity"
+CONF_ACTUAL_LOAD = "actual_load_entity"
+CONF_ACTUAL_IMPORT = "actual_import_entity"
+CONF_ACTUAL_EXPORT = "actual_export_entity"
+CONF_ACTUAL_HEAT_PUMP = "actual_heat_pump_entity"
+CONF_ACTUAL_ROD = "actual_rod_entity"
+CONF_ACTUAL_ROOM = "actual_room_entity"
 # Options of the removed shadow comparison (before 0.6), dropped on setup
 OBSOLETE_OPTIONS = ("sg_reference_entity", "standby_reference_entity", "standby_reference_state")
 
@@ -46,6 +54,8 @@ CONF_SEND_MEASUREMENTS = "send_measurements"
 CONF_MEASUREMENT_INTERVAL = "measurement_interval_min"
 CONF_PLAN_ENTITIES = "plan_entities"
 CONF_MEASUREMENTS = "measurements"
+CONF_HISTORY_DAYS = "history_days"
+CONF_FORECAST_LEAD = "forecast_lead_hours"
 
 # Device subentry (battery, electric vehicle, home appliance from EOS)
 CONF_EOS_DEVICE = "eos_device_id"
@@ -86,6 +96,8 @@ DEFAULTS = {
     CONF_SEND_MEASUREMENTS: True,
     CONF_MEASUREMENT_INTERVAL: 5,
     CONF_PLAN_ENTITIES: True,
+    CONF_HISTORY_DAYS: 30,
+    CONF_FORECAST_LEAD: 6,
     CONF_LOWER: 19.5,
     CONF_UPPER: 23.5,
     CONF_HUMIDITY_MAX: 65.0,

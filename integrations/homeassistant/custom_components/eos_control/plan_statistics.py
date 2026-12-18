@@ -32,14 +32,27 @@ PLAN_STATISTICS = (
     PlanStatistic("grid_import", "import_kwh", "kWh", "energy", False, "Plan grid import"),
     PlanStatistic("grid_export", "export_kwh", "kWh", "energy", False, "Plan grid export"),
     PlanStatistic("heat_pump_energy", "heat_pump_kwh", "kWh", "energy", True, "Plan heat pump"),
+    PlanStatistic("rod_energy", "rod_kwh", "kWh", "energy", False, "Plan heating rod"),
     PlanStatistic("room_temperature", "room_c", "°C", "temperature", True, "Plan room"),
     PlanStatistic("dhw_temperature", "dhw_c", "°C", "temperature", True, "Plan hot water"),
 )
 
 
-def statistic_id(domain: str, stat: PlanStatistic, heat_pump: str) -> str:
+# Forecasts as issued before the hour (pv, load) and the prices of the hour
+FORECAST_STATISTICS = (
+    PlanStatistic("pv", "pv_kwh", "kWh", "energy", False, "Forecast PV"),
+    PlanStatistic("load", "load_kwh", "kWh", "energy", False, "Forecast house load"),
+)
+PRICE_STATISTICS = (
+    PlanStatistic("price_import", "price_amt_kwh", "EUR/kWh", None, False, "Price grid import"),
+    PlanStatistic("price_export", "feed_in_amt_kwh", "EUR/kWh", None, False, "Price feed-in"),
+)
+PRICE_MEAN_KEYS = ("price_amt_kwh", "feed_in_amt_kwh")
+
+
+def statistic_id(domain: str, stat: PlanStatistic, heat_pump: str, prefix: str = "plan") -> str:
     device = f"{heat_pump}_" if stat.heat_pump and heat_pump else ""
-    raw = f"plan_{device}{stat.key}".lower()
+    raw = f"{prefix}_{device}{stat.key}".lower()
     safe = "".join(c if c.isalnum() else "_" for c in raw)
     return f"{domain}:{safe}"
 
@@ -50,11 +63,12 @@ def completed_hours(
     slot_minutes: int,
     now: datetime,
     after: Optional[datetime],
+    mean_keys: tuple[str, ...] = ("room_c", "dhw_c"),
 ) -> list[dict[str, Any]]:
     """Complete hours that ended before ``now`` and start after ``after``."""
     per_hour = max(1, 60 // max(1, slot_minutes))
     result = []
-    for row in hourly(rows, tz, mean_keys=("room_c", "dhw_c")):
+    for row in hourly(rows, tz, mean_keys=mean_keys):
         start = parse_time(row["t"])
         if start is None or start + timedelta(hours=1) > now:
             continue

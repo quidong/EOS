@@ -36,7 +36,12 @@ DEVICE_COLUMNS: dict[str, str] = {
     "room_temperature_c": "room_c",
     "slab_temperature_c": "slab_c",
     "dhw_temperature_c": "dhw_c",
+    # Thermal plan of upstream EOS (power per slot, turned into energy per slot)
+    "planned_electric_w": "heat_pump_w",
+    "planned_heat_w": "heat_w",
 }
+# Electric heater (heating rod) of the hot water tank in the thermal plan of upstream EOS
+ROD_COLUMNS: dict[str, str] = {"planned_electric_w": "rod_w"}
 # Heating zones (multi-zone EOS): "<id>_zone_<zone>_<column>" -> "zone_<zone>_<key>"
 ZONE_COLUMNS: dict[str, str] = {
     "heating_mode": "mode",
@@ -137,11 +142,37 @@ def _rows(
     return rows
 
 
-def plan_rows(solution: Mapping[str, Any], device_id: str) -> list[dict]:
-    """Slot rows of the plan: house values plus the heat pump ``device_id`` and its zones."""
+def _power_to_energy(rows: list[dict]) -> list[dict]:
+    """Planned power per slot (``*_w``) as energy per slot (``*_wh``).
+
+    An energy column that EOS already gives (earlier fork: ``<id>_energy_wh``) wins.
+    """
+    minutes = slot_minutes(rows)
+    for row in rows:
+        for key in [k for k in row if k.endswith("_w")]:
+            value = row.pop(key)
+            energy = f"{key}h"
+            if energy not in row:
+                row[energy] = _round(energy, value * minutes / 60.0)
+    return rows
+
+
+def plan_rows(solution: Mapping[str, Any], device_id: str, rod_id: str = "") -> list[dict]:
+    """Slot rows of the plan: house values, the heat pump ``device_id`` and its zones.
+
+    ``rod_id`` is the electric heater of the hot water tank (upstream thermal plan).
+    """
     columns = dict(PLAN_COLUMNS)
     columns.update({f"{device_id}_{column}": key for column, key in DEVICE_COLUMNS.items()})
-    return _rows(_frame(solution, "solution"), columns, soc=True, zone_prefix=f"{device_id}_zone_")
+    if rod_id:
+        columns.update({f"{rod_id}_{column}": key for column, key in ROD_COLUMNS.items()})
+    frame: dict[str, dict[str, Any]] = {}
+    for part in ("prediction", "solution"):  # thermal plan of upstream EOS is in prediction
+        for stamp, values in _frame(solution, part).items():
+            if isinstance(values, Mapping):
+                frame.setdefault(stamp, {}).update(values)
+    rows = _rows(frame, columns, soc=True, zone_prefix=f"{device_id}_zone_")
+    return _power_to_energy(rows)
 
 
 def forecast_rows(solution: Mapping[str, Any]) -> list[dict]:
@@ -298,6 +329,7 @@ def build_charts(
     memory: PlanMemory,
     now: datetime,
     tz: tzinfo,
+    rod_id: str = "",
 ) -> Charts:
     """Update ``memory`` with the plan in ``solution`` and compute the chart series.
 
@@ -310,7 +342,7 @@ def build_charts(
         generated = parse_time(solution.get("generated_at"))
         if generated is not None:
             memory.generated_at = generated
-        new_rows = plan_rows(solution, device_id)
+        new_rows = plan_rows(solution, device_id, rod_id)
         charts.forecast = forecast_rows(solution)
         charts.forecast_hourly = hourly(
             charts.forecast, tz, mean_keys=("price_amt_kwh", "feed_in_amt_kwh", "outdoor_c")

@@ -203,7 +203,16 @@ CHART_SENSORS: tuple[EosSensorDescription, ...] = (
         value=lambda d: parse_time((d.history or {}).get("state")),
         attributes=lambda d: {
             key: (d.history or {}).get(key)
-            for key in ("enabled", "last_error", "kpi", "plan", "days", "ab")
+            for key in (
+                "enabled",
+                "source",
+                "days_window",
+                "forecast_lead_h",
+                "last_error",
+                "kpi",
+                "plan",
+                "days",
+            )
         },
     ),
     EosSensorDescription(

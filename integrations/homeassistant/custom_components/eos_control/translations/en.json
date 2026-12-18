@@ -44,7 +44,14 @@
           "heating_season_entity": "Operating mode / heating season",
           "sg_actual_entity": "Current SG Ready state",
           "zone_allowed_entity": "Zone set-back allowed",
-          "reduction_lock_entity": "Reduction locked until"
+          "reduction_lock_entity": "Reduction locked until",
+          "actual_pv_entity": "Actual: PV energy meter (history)",
+          "actual_load_entity": "Actual: house load energy meter (history)",
+          "actual_import_entity": "Actual: grid import meter (history)",
+          "actual_export_entity": "Actual: grid export meter (history)",
+          "actual_heat_pump_entity": "Actual: heat pump energy meter (history)",
+          "actual_rod_entity": "Actual: heating rod energy meter (history)",
+          "actual_room_entity": "Actual: room temperature (history)"
         }
       },
       "rules": {
@@ -69,7 +76,9 @@
           "measurement_interval_min": "Send measurements every",
           "plan_entities": "Plan columns as entities (sensor.eos_…)",
           "room_target_c": "Room target (upstream EOS: modes from the planned heat)",
-          "rod_device_id": "Heating rod source in EOS (upstream EOS, empty = none)"
+          "rod_device_id": "Heating rod source in EOS (upstream EOS, empty = none)",
+          "history_days": "History: days for the key figures",
+          "forecast_lead_hours": "History: forecast lead time (h)"
         }
       },
       "measurements": {

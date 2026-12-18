@@ -36,8 +36,6 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 URL = "http://eos.test:8503"
 SOLUTION_URL = f"{URL}/v1/energy-management/optimization/solution"
-SUMMARY_URL = f"{URL}/v1/energy-management/history/summary"
-HOURS_URL = f"{URL}/v1/energy-management/history/hours"
 DEVICES_URL = f"{URL}/v1/config/devices"
 HEALTH_URL = f"{URL}/v1/health"
 MEASURE_URL = f"{URL}/v1/measurement/data"
@@ -86,25 +84,16 @@ async def setup(
     sol,
     options=None,
     rooms=None,
-    history=None,
     devices=None,
     heat_pump="hp1",
 ) -> MockConfigEntry:
-    """``history`` = (summary, hours) of the EOS history; None = upstream EOS (404).
-
-    ``devices`` = ``/v1/config/devices`` of EOS (default: heat pump hp1); ``rooms`` may
+    """``devices`` = ``/v1/config/devices`` of EOS (default: heat pump hp1); ``rooms`` may
     also hold device subentries.
     """
     aioclient_mock.get(SOLUTION_URL, json=sol)
     aioclient_mock.get(DEVICES_URL, json=devices if devices is not None else HP_DEVICES)
     eos_extras(aioclient_mock)
     subentries = ([heat_pump_entry(heat_pump)] if heat_pump else []) + list(rooms or [])
-    if history is None:
-        aioclient_mock.get(SUMMARY_URL, status=404)
-        aioclient_mock.get(HOURS_URL, status=404)
-    else:
-        aioclient_mock.get(SUMMARY_URL, json=history[0])
-        aioclient_mock.get(HOURS_URL, json=history[1])
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="EOS hp1",
@@ -184,7 +173,6 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, aioclient_mock: Aioh
         },
     )
     aioclient_mock.get(SOLUTION_URL, json=solution(1))
-    aioclient_mock.get(SUMMARY_URL, status=404)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -229,7 +217,6 @@ async def test_user_flow_without_heat_pump(
     eos_extras(aioclient_mock)
     aioclient_mock.get(DEVICES_URL, json={"batteries": {"bat1": {}}})
     aioclient_mock.get(SOLUTION_URL, json=solution(1))
-    aioclient_mock.get(SUMMARY_URL, status=404)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -508,8 +495,6 @@ async def test_shadow_comparison_is_removed(
     set_rooms(hass)
     aioclient_mock.get(SOLUTION_URL, json=solution(0))
     aioclient_mock.get(DEVICES_URL, json=HP_DEVICES)
-    aioclient_mock.get(SUMMARY_URL, status=404)
-    aioclient_mock.get(HOURS_URL, status=404)
     eos_extras(aioclient_mock)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -661,6 +646,7 @@ def chart_solution(age_min: int = 5) -> dict:
         plan[t] = {
             "load_energy_wh": 100.0,
             "grid_consumption_energy_wh": 100.0,
+            "costs_amt": 0.03,
             "hp1_heating_mode": 1.0,
             "hp1_dhw_mode": 0.0,
             "hp1_energy_wh": 250.0,
@@ -692,7 +678,7 @@ async def test_chart_sensors(hass: HomeAssistant, aioclient_mock: AiohttpClientM
     assert float(room.state) == 21.25
     assert room.attributes["state_class"] == "measurement"
     assert float(hass.states.get("sensor.eos_hp1_planned_hot_water_temperature").state) == 48.0
-    # upstream EOS without history endpoints
+    # no actual entities configured: no history
     assert hass.states.get("sensor.eos_history").state == "unavailable"
     assert hass.states.get("sensor.eos_history_hours").state == "unavailable"
 
@@ -706,48 +692,74 @@ async def test_chart_series_are_not_recorded(
     assert EosChartSensor._unrecorded_attributes == CHART_ATTRIBUTES
 
 
-async def test_history_sensors(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker):
-    set_rooms(hass)
-    summary = {
-        "state": "2026-10-29T20:25:04+00:00",
-        "enabled": True,
-        "last_error": None,
-        "kpi": {"pv_mae_6h": 120.0},
-        "plan": {"algorithm": "GENETIC", "saving_vs_baseline_amt": 0.1},
-        "days": [{"day": "2026-10-28", "algorithm": "MILP", "net_amt": 1.2}],
-        "ab": {"MILP": {"mean_net_amt": 1.2, "days": 1}},
-    }
-    hours = {
-        "state": "2026-10-29T20:25:17+00:00",
-        "data": [{"hour": "2026-10-29T19:00:00+00:00", "pv_actual": 0.0, "pv_predicted": 5.0}],
-    }
-    await setup(hass, aioclient_mock, chart_solution(), rooms=ROOMS, history=(summary, hours))
-    state = hass.states.get("sensor.eos_history")
-    assert state.state == "2026-10-29T20:25:04+00:00"
-    assert state.attributes["kpi"] == {"pv_mae_6h": 120.0}
-    assert state.attributes["ab"]["MILP"]["days"] == 1
-    hourly = hass.states.get("sensor.eos_history_hours")
-    assert hourly.attributes["data"][0]["pv_predicted"] == 5.0
-    calls = [str(c[1]) for c in aioclient_mock.mock_calls]
-    # fetched once, not on every poll
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
-    await hass.async_block_till_done()
-    calls_after = [str(c[1]) for c in aioclient_mock.mock_calls]
-    assert calls_after.count(SUMMARY_URL) == calls.count(SUMMARY_URL) == 1
-    assert calls_after.count(SOLUTION_URL) > calls.count(SOLUTION_URL)
+class _Recorder:
+    """Stand-in for the recorder instance: runs the job right away."""
+
+    async def async_add_executor_job(self, func, *args):
+        return func(*args)
 
 
-async def test_upstream_eos_is_asked_for_history_once(
+async def test_history_from_the_recorder(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ):
     set_rooms(hass)
-    await setup(hass, aioclient_mock, chart_solution(), rooms=ROOMS)
-    for minutes in (16, 32):
-        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=minutes))
-        await hass.async_block_till_done()
-    calls = [str(c[1]) for c in aioclient_mock.mock_calls]
-    assert calls.count(SUMMARY_URL) == 1
-    assert HOURS_URL not in calls
+    hass.config.components.add("recorder")
+    hour = dt_util.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
+    stamp = hour.timestamp()
+    queries = []
+
+    def statistics(hass_, start, end, ids, period, units, types):
+        queries.append((set(ids), period, types))
+        return {
+            "eos_control:forecast_pv": [{"start": stamp, "mean": 2.0}],
+            "sensor.pv_energy": [{"start": stamp, "change": 1.5}],
+            "eos_control:plan_hp1_room_temperature": [{"start": stamp, "mean": 21.0}],
+            "sensor.room_mean": [{"start": stamp, "mean": 20.5}],
+        }
+
+    options = {"actual_pv_entity": "sensor.pv_energy", "actual_room_entity": "sensor.room_mean"}
+    with (
+        patch("homeassistant.components.recorder.get_instance", return_value=_Recorder()),
+        patch(
+            "homeassistant.components.recorder.statistics.statistics_during_period",
+            side_effect=statistics,
+        ),
+        patch("homeassistant.components.recorder.statistics.async_add_external_statistics"),
+    ):
+        entry = await setup(hass, aioclient_mock, chart_solution(), options=options, rooms=ROOMS)
+        state = hass.states.get("sensor.eos_history")
+        assert state.attributes["source"] == "recorder"
+        assert state.attributes["kpi"]["pv_mae"] == 0.5
+        assert state.attributes["kpi"]["plan_room_bias"] == 0.5
+        assert state.attributes["plan"]["slots"] > 0
+        ids, period, types = queries[0]
+        assert period == "hour" and types == {"mean", "change"}
+        assert {
+            "eos_control:forecast_pv",
+            "sensor.pv_energy",
+            "eos_control:forecast_price_import",
+        } <= ids
+        rows = hass.states.get("sensor.eos_history_hours").attributes["data"]
+        assert rows[0]["pv_predicted"] == 2.0 and rows[0]["pv_actual"] == 1.5
+        # asked every 15 minutes, not on every poll
+        await entry.runtime_data.async_refresh()
+        assert len(queries) == 1
+
+
+async def test_history_without_actual_entities_reads_nothing(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+):
+    set_rooms(hass)
+    hass.config.components.add("recorder")
+    with (
+        patch("homeassistant.components.recorder.statistics.async_add_external_statistics"),
+        patch(
+            "homeassistant.components.recorder.statistics.statistics_during_period"
+        ) as statistics,
+    ):
+        await setup(hass, aioclient_mock, chart_solution(), rooms=ROOMS)
+    statistics.assert_not_called()
+    assert hass.states.get("sensor.eos_history").state == "unavailable"
 
 
 async def test_plan_memory_survives_a_reload(
@@ -762,7 +774,6 @@ async def test_plan_memory_survives_a_reload(
     # EOS down after the reload: the remembered plan still feeds the charts
     aioclient_mock.clear_requests()
     aioclient_mock.get(SOLUTION_URL, status=503)
-    aioclient_mock.get(SUMMARY_URL, status=404)
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     plan = hass.states.get("sensor.eos_plan")
@@ -805,7 +816,6 @@ async def test_changed_decision_is_accepted_after_the_settle_time(
     assert hass.states.get("sensor.eos_hp1_sg_ready_target").state == "2"
     aioclient_mock.clear_requests()
     aioclient_mock.get(SOLUTION_URL, json=solution(0))
-    aioclient_mock.get(SUMMARY_URL, status=404)
     aioclient_mock.get(PLAN_URL, status=404)
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
@@ -832,7 +842,6 @@ async def test_settle_time_zero(hass: HomeAssistant, aioclient_mock: AiohttpClie
     )
     aioclient_mock.clear_requests()
     aioclient_mock.get(SOLUTION_URL, json=solution(0))
-    aioclient_mock.get(SUMMARY_URL, status=404)
     aioclient_mock.get(PLAN_URL, status=404)
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
@@ -966,7 +975,6 @@ async def test_device_mode_change_settles(
     assert hass.states.get("sensor.eos_bat1_operation_mode").state == "self_consumption"
     aioclient_mock.clear_requests()
     aioclient_mock.get(SOLUTION_URL, json=device_solution(["FORCED_CHARGE"]))
-    aioclient_mock.get(SUMMARY_URL, status=404)
     aioclient_mock.get(PLAN_URL, status=404)
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
@@ -1057,7 +1065,6 @@ async def test_reconfigure_connection(hass: HomeAssistant, aioclient_mock: Aioht
     aioclient_mock.get(f"{other}/v1/health", json={"status": "alive"})
     aioclient_mock.get(f"{other}/v1/energy-management/optimization/solution", json=solution(1))
     aioclient_mock.get(f"{other}/v1/config/devices", json=HP_DEVICES)
-    aioclient_mock.get(f"{other}/v1/energy-management/history/summary", status=404)
     result = await entry.start_reconfigure_flow(hass)
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.flow.async_configure(
@@ -1149,7 +1156,6 @@ async def test_migration_from_version_1_keeps_entity_ids(
     set_rooms(hass)
     aioclient_mock.get(SOLUTION_URL, json=chart_solution())
     aioclient_mock.get(DEVICES_URL, json=HP_DEVICES)
-    aioclient_mock.get(SUMMARY_URL, status=404)
     eos_extras(aioclient_mock)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -1292,7 +1298,6 @@ async def test_plan_columns_as_entities(hass: HomeAssistant, aioclient_mock: Aio
     aioclient_mock.clear_requests()
     aioclient_mock.get(SOLUTION_URL, json=sol)
     eos_extras(aioclient_mock)
-    aioclient_mock.get(SUMMARY_URL, status=404)
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert float(hass.states.get("sensor.eos_hp1_standby").state) == 1.0
@@ -1358,7 +1363,6 @@ async def test_repairs(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker,
     aioclient_mock.clear_requests()
     aioclient_mock.get(SOLUTION_URL, json=solution(1))
     eos_extras(aioclient_mock)
-    aioclient_mock.get(SUMMARY_URL, status=404)
     aioclient_mock.get(DEVICES_URL, json=HP_DEVICES)
     await entry.runtime_data.async_refresh()
     assert issues.async_get_issue(DOMAIN, f"{eid}_eos_unreachable") is None
@@ -1416,6 +1420,49 @@ async def test_plan_statistics(hass: HomeAssistant, aioclient_mock: AiohttpClien
         calls.clear()
         await entry.runtime_data.async_refresh()
         assert calls == []
+
+
+async def test_forecast_and_price_statistics(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer
+):
+    """Forecasts are kept as issued ``lead`` hours ahead and written once the hour is over."""
+    set_rooms(hass)
+    now = dt_util.now()
+    start = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=2)
+    prediction, plan = {}, {}
+    for i in range(8):
+        t = (start + timedelta(minutes=15 * i)).isoformat()
+        prediction[t] = {
+            "pvforecast_ac_energy_wh": 250.0,
+            "elec_price_amt_kwh": 0.3,
+            "feed_in_tariff_amt_kwh": 0.08,
+            "hp1_planned_heat_w": 4000.0,
+            "hp1_planned_electric_w": 1000.0,
+            "hp1_room_temperature_c": 21.0,
+        }
+        plan[t] = {"load_energy_wh": 100.0}
+    sol = {
+        "generated_at": now.isoformat(),
+        "solution": {"data": plan},
+        "prediction": {"data": prediction},
+    }
+    hass.config.components.add("recorder")
+    calls = []
+    with patch(
+        "homeassistant.components.recorder.statistics.async_add_external_statistics",
+        side_effect=lambda h, meta, rows: calls.append((meta, list(rows))),
+    ):
+        entry = await setup(hass, aioclient_mock, sol, rooms=ROOMS, options={"forecast_lead_hours": 1})
+        assert calls == []  # nothing completed yet
+        freezer.move_to(start + timedelta(hours=2, minutes=1))
+        await entry.runtime_data.async_refresh()
+    by_id = {meta["statistic_id"]: rows for meta, rows in calls}
+    assert by_id["eos_control:forecast_pv"][0]["mean"] == pytest.approx(1.0)
+    assert by_id["eos_control:forecast_price_import"][0]["mean"] == pytest.approx(0.3)
+    assert by_id["eos_control:forecast_price_export"][0]["mean"] == pytest.approx(0.08)
+    assert by_id["eos_control:plan_hp1_heat_pump_energy"][0]["mean"] == pytest.approx(1.0)
+    meta = next(m for m, _ in calls if m["statistic_id"] == "eos_control:forecast_price_import")
+    assert meta["unit_of_measurement"] == "EUR/kWh"
 
 
 async def test_actions(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker):

@@ -20,10 +20,19 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
+    CONF_ACTUAL_EXPORT,
+    CONF_ACTUAL_HEAT_PUMP,
+    CONF_ACTUAL_IMPORT,
+    CONF_ACTUAL_LOAD,
+    CONF_ACTUAL_PV,
+    CONF_ACTUAL_ROD,
+    CONF_ACTUAL_ROOM,
     CONF_AIRING_RUN_ON,
     CONF_EOS_DEVICE,
+    CONF_FORECAST_LEAD,
     CONF_HEATING_SEASON_ENTITY,
     CONF_HEATING_SEASON_STATES,
+    CONF_HISTORY_DAYS,
     CONF_HOLIDAY_DHW_LEAD,
     CONF_HOLIDAY_ENTITY,
     CONF_HOLIDAY_FLOOR,
@@ -81,6 +90,13 @@ ENTITY_OPTIONS = (
     CONF_SG_ACTUAL_ENTITY,
     CONF_ZONE_ALLOWED_ENTITY,
     CONF_REDUCTION_LOCK_ENTITY,
+    CONF_ACTUAL_PV,
+    CONF_ACTUAL_LOAD,
+    CONF_ACTUAL_IMPORT,
+    CONF_ACTUAL_EXPORT,
+    CONF_ACTUAL_HEAT_PUMP,
+    CONF_ACTUAL_ROD,
+    CONF_ACTUAL_ROOM,
 )
 
 
@@ -362,6 +378,8 @@ RULE_KEYS = (
     CONF_SEND_MEASUREMENTS,
     CONF_MEASUREMENT_INTERVAL,
     CONF_PLAN_ENTITIES,
+    CONF_HISTORY_DAYS,
+    CONF_FORECAST_LEAD,
 )
 
 
@@ -406,6 +424,18 @@ class EosControlOptionsFlow(OptionsFlow):
                 _optional_entity(CONF_REDUCTION_LOCK_ENTITY, options): _entity(
                     ["input_datetime", "sensor"]
                 ),
+                **{
+                    _optional_entity(key, options): _entity(["sensor"])
+                    for key in (
+                        CONF_ACTUAL_PV,
+                        CONF_ACTUAL_LOAD,
+                        CONF_ACTUAL_IMPORT,
+                        CONF_ACTUAL_EXPORT,
+                        CONF_ACTUAL_HEAT_PUMP,
+                        CONF_ACTUAL_ROD,
+                        CONF_ACTUAL_ROOM,
+                    )
+                },
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)
@@ -424,6 +454,8 @@ class EosControlOptionsFlow(OptionsFlow):
                 CONF_PLAN_MAX_AGE,
                 CONF_AIRING_RUN_ON,
                 CONF_MEASUREMENT_INTERVAL,
+                CONF_HISTORY_DAYS,
+                CONF_FORECAST_LEAD,
             ):
                 if key in rules:
                     rules[key] = int(rules[key])
@@ -474,6 +506,12 @@ class EosControlOptionsFlow(OptionsFlow):
                     CONF_MEASUREMENT_INTERVAL, default=options[CONF_MEASUREMENT_INTERVAL]
                 ): _number(1, 60, 1, "min"),
                 vol.Required(CONF_PLAN_ENTITIES, default=options[CONF_PLAN_ENTITIES]): bool,
+                vol.Required(CONF_HISTORY_DAYS, default=options[CONF_HISTORY_DAYS]): _number(
+                    1, 365, 1, "d"
+                ),
+                vol.Required(CONF_FORECAST_LEAD, default=options[CONF_FORECAST_LEAD]): _number(
+                    0, 24, 1, "h"
+                ),
             }
         )
         return self.async_show_form(step_id="rules", data_schema=schema)

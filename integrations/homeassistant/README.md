@@ -8,8 +8,9 @@ Upstream EOS plans heat per slot, not heating modes. When the solution has no
 slot more than 0.2 K above the room target (option `room_target_c`) → PREHEAT, more than 1.0 K →
 FORCED; other heat → NORMAL. The SG Ready mapping per mode stays as configured. With the option
 `rod_device_id` a planned heat of that EOS heat source (≥ 100 W) is a hot water charge with the
-heating rod (`dhw_mode` 2). The history sensors stay unavailable (upstream EOS has no history
-endpoints).
+heating rod (`dhw_mode` 2). The thermal plan of upstream EOS is in the `prediction` frame of the
+solution; EOS Control reads both frames. The history comes from the Home Assistant recorder (see
+[History](#history)), not from EOS.
 
 Status: design, no code yet. Target: a custom integration (`custom_components/eos_control`) that
 executes EOS heat pump plans in Home Assistant and keeps the safety rules next to the actuators.
@@ -209,15 +210,44 @@ sensors of their own:
 | Forecast | time of the plan | `data`: slot rows (`pv_wh`, `load_wh`, `price_amt_kwh`, `feed_in_amt_kwh`, `outdoor_c`); `hourly`: PV and load in kWh, prices as mean |
 | Planned house load / heat pump energy (hour) | kWh planned for the current hour | – (long-term statistics: plan vs. meter per hour) |
 | Planned room / hot water temperature | value of the current slot | – (long-term statistics) |
-| History | time of the summary | `kpi` (MAE and bias per series and lead time), `plan` (last run, saving against the self-consumption baseline), `days` (net grid costs per day and algorithm), `ab` |
-| History hours | time of the query | `data`: forecast/plan and actual value per hour |
+| History | time of the summary | `kpi` (`<pair>_mae`, `_bias`, `_rmse`, `_n`), `plan` (next 24 h: planned net costs, plain self-consumption, saving), `days` (realised and planned net grid costs per day), `days_window`, `forecast_lead_h`, `source` |
+| History hours | time of the query | `data`: `<pair>_predicted` and `<pair>_actual` per hour (72 h) |
 
 Passed slots keep the values of the last plan that contained them (24 hours in `data`, 48 hours
 stored, restored after a restart), so a chart shows plan and actual side by side for the last day
 and keeps showing the rest of the last plan while EOS is unreachable. The series attributes are not
-written to the recorder. The history sensors need the history endpoints of the earlier fork (`rl29/main`)
-(`/v1/energy-management/history/...`); an EOS without them is asked once, the sensors then stay
-unavailable.
+written to the recorder.
+
+## History
+
+The earlier fork wrote every run into a TimescaleDB. Upstream EOS keeps nothing long-term, and Home
+Assistant records the meters anyway, so EOS Control keeps the history in the recorder:
+
+| Statistic | Content |
+| --- | --- |
+| `eos_control:plan_*` | plan of every completed hour: house load, grid import/export, heat pump and heating rod energy (kWh), room and hot water temperature |
+| `eos_control:forecast_pv`, `forecast_load` | forecast as it was `forecast_lead_hours` (default 6) before the hour, kWh |
+| `eos_control:forecast_price_import`, `forecast_price_export` | price of the hour, EUR/kWh |
+
+These are external long-term statistics: kept as long as the recorder keeps statistics (forever by
+default), usable in the statistics graph card next to the meters. Every 15 minutes the integration
+reads the last `history_days` (default 30) from the recorder and compares them with the actual
+entities set in the options (meters with `state_class: total_increasing` in kWh, the room
+temperature as mean):
+
+| Pair | Predicted | Actual option |
+| --- | --- | --- |
+| `pv` | `forecast_pv` | `actual_pv_entity` |
+| `load` | `forecast_load` (base load without heat pump) | `actual_load_entity` |
+| `plan_import` / `plan_export` | `plan_grid_import` / `plan_grid_export` | `actual_import_entity` / `actual_export_entity` |
+| `plan_heat_pump` | `plan_<hp>_heat_pump_energy` | `actual_heat_pump_entity` |
+| `plan_rod` | `plan_rod_energy` | `actual_rod_entity` |
+| `plan_room` | `plan_<hp>_room_temperature` | `actual_room_entity` |
+
+Realised net grid costs per day need the import meter (export optional) and use the recorded
+prices. The planned saving compares the planned net costs of the next 24 hours with plain
+self-consumption of the same planned load (no battery, no shifting). Without any actual entity the
+history sensors stay unavailable; nothing is read from the recorder.
 
 `dashboard/eos-charts.yaml` is an example view with these charts (needs the custom card
 `apexcharts-card` from HACS). The integration does not create dashboards itself.
