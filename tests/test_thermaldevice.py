@@ -410,8 +410,8 @@ def test_modulating_a_running_compressor_up_is_no_start() -> None:
     assert np.flatnonzero(result.thermal.started[0]).tolist() == [slot]
 
 
-def test_water_distribution_is_rejected_with_a_clear_message() -> None:
-    """Water and buffer distributions (4-5 states) are not available yet."""
+def test_water_distribution_needs_a_water_heat_pump() -> None:
+    """A water distribution (4 states) is planned only with a heat pump that heats water."""
     water = WaterDistributionSettings(
         emitter_type="radiator",
         water_capacity_j_per_k=1e5,
@@ -425,7 +425,7 @@ def test_water_distribution_is_rejected_with_a_clear_message() -> None:
             min_temperature_c=5.0, max_temperature_c=60.0
         ),
     )
-    with pytest.raises(ValueError, match="water and buffer"):
+    with pytest.raises(ValueError, match="heats water"):
         build_thermal_device(
             sc.HEAT_BUILDING,
             water,
@@ -613,7 +613,7 @@ def test_without_thermal_devices_nothing_changes() -> None:
 def test_ratings_and_validation() -> None:
     """Parameter validation: states, shapes, ascending operating points."""
     unit = device("direct")
-    with pytest.raises(ValueError, match="2 .direct. or 3"):
+    with pytest.raises(ValueError, match="2 .direct., 3"):
         replace(unit, initial_temperature_c=np.array([21.0]))
     with pytest.raises(ValueError, match="ascend"):
         bad = unit.operating_heat_w.copy()

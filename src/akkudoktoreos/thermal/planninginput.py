@@ -50,9 +50,11 @@ from akkudoktoreos.thermal.thermaldistribution import (
     AirDistributionSettings,
     DirectDistributionSettings,
     ThermalDistributionSettings,
+    WaterDistributionSettings,
     build_distribution_dynamics,
     distribution_capacities_j_per_k,
     distribution_electric_power_w,
+    distribution_state_names,
 )
 from akkudoktoreos.thermal.thermalmodels import (
     ThermalBuildingRC2Parameters,
@@ -159,16 +161,16 @@ def build_thermal_device(
 
     Args:
         building: Room and building mass model (delivered heat as input).
-        distribution: ``direct`` (2 states) or ``air`` (3 states); water and buffer
-            distributions are rejected.
+        distribution: ``direct`` (2 states), ``air`` (3 states) or ``water`` (4 states, 5
+            with a buffer). The heat of the source enters the air, water or buffer node.
         profile: Heat pump with performance map or paired operating points.
         outdoor_c: Outdoor temperature forecast per slot [°C]; this also defines the horizon.
         comfort_bands: Room temperature band per slot; the band of a slot holds for the room
             temperature at the start of the slot.
         comfort_shortfall_c: Optional occupied temperature below which the weighted shortfall
             applies. Defaults to the operating band minimum per slot.
-        initial_temperature_c: Temperatures at slot 0 (room, mass, and the air node with air
-            distribution).
+        initial_temperature_c: Temperatures at slot 0 in the order of
+            ``distribution_state_names`` (room, mass, then the nodes of the distribution).
         delivery_temperature_c: Delivery rating condition of the map (water flow or indoor air
             rating temperature), one value or one per slot.
         slot_seconds: Slot duration [s].
@@ -206,11 +208,11 @@ def build_thermal_device(
     if isinstance(distribution, AirDistributionSettings):
         if not profile.heat_pump_type.endswith("_to_air"):
             raise ValueError("An air distribution needs a heat pump that heats air.")
+    elif isinstance(distribution, WaterDistributionSettings):
+        if not profile.heat_pump_type.endswith("_to_water"):
+            raise ValueError("A water distribution needs a heat pump that heats water.")
     elif not isinstance(distribution, DirectDistributionSettings):
-        raise ValueError(
-            "Only direct and air distributions are supported (2 or 3 states); water and "
-            "buffer distributions (4-5 states) are not available yet."
-        )
+        raise ValueError("Unsupported thermal distribution.")
     outdoor = np.asarray(outdoor_c, dtype=float)
     slots = len(outdoor)
     if slots == 0 or len(comfort_bands) != slots:
@@ -247,7 +249,7 @@ def build_thermal_device(
 
     # Exact dynamics per slot; identical (duration, fan) pairs share their matrices.
     cache: dict[tuple[float, Optional[str]], tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
-    states = 3 if isinstance(distribution, AirDistributionSettings) else 2
+    states = len(distribution_state_names(distribution))
     initial = np.asarray(initial_temperature_c, dtype=float)
     if initial.shape != (states,):
         raise ValueError(f"initial_temperature_c needs {states} values.")

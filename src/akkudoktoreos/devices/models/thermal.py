@@ -1,7 +1,8 @@
 """Thermal device: a heat pump with a room model, planned like a battery.
 
 The state is the temperature vector of the room model: room and building mass (``direct``
-heating, 2 states) plus the air node of an air distribution (3 states). One slot of the model is
+heating, 2 states) plus the air node of an air distribution (3 states), or the water and
+emitter nodes of a water distribution (4 states, 5 with a buffer). One slot of the model is
 the exact discretisation of the linear dynamics
 
     T[k+1] = A[k] T[k] + B[k] Q[k] + E[k] T_out[k]
@@ -72,7 +73,7 @@ class ThermalParams:
 
     Attributes:
         initial_temperature_c: Temperatures at slot 0, room first, then building mass, then
-            the air node (``n`` = 2 or 3).
+            the air node (``n`` = 3) or the water, emitter and buffer nodes (``n`` = 4 or 5).
         initial_running: Whether the heat pump was running before slot 0: the run share before
             slot 0 is 1 if so, else 0 (decides the start energy of the first slot).
         dynamics_a: ``(slots, n, n)`` transition matrices.
@@ -154,10 +155,10 @@ class ThermalParams:
     def __post_init__(self) -> None:
         """Validate the shapes and prepare the arrays of the compiled functions."""
         states = len(self.initial_temperature_c)
-        if states not in (2, 3):
+        if states not in (2, 3, 4, 5):
             raise ValueError(
-                f"A thermal device has 2 (direct) or 3 (air distribution) states, got {states}. "
-                "Water and buffer distributions are not supported."
+                f"A thermal device has 2 (direct), 3 (air distribution), 4 (water "
+                f"distribution) or 5 (water distribution with buffer) states, got {states}."
             )
         slots = len(self.outdoor_c)
 
@@ -217,7 +218,7 @@ class ThermalParams:
 
     @property
     def states(self) -> int:
-        """Number of temperature states (2 or 3)."""
+        """Number of temperature states (2 to 5)."""
         return int(self.initial_temperature_c.shape[0])
 
     @property

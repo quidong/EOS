@@ -219,8 +219,30 @@ whose device
 cannot be set up (stale or missing measurement, no outdoor forecast, incomplete configuration) is
 left out: the batteries,
 vehicles and appliances are planned anyway, the log carries a warning, and the solution carries a
-`warnings` entry with the code `thermal_not_planned`, the heat source ids and the cause. Water and
-buffer distributions are not supported yet.
+`warnings` entry with the code `thermal_not_planned`, the heat source ids and the cause.
+
+#### Water distribution (radiators, underfloor heating)
+
+With `thermal.zones.<zone>.distribution.kind` = `water` the heat of an air-to-water or
+water-to-water heat pump enters the water loop (or the buffer), the emitter passes it to the
+room: the zone has four states (room, building mass, water, emitter), five with a buffer. The
+planning then sees the delay of a screed. The water node starts at the measured
+`distribution_measurements.water_temperature_measurement_key` (its meaning must match the mixed
+loop of the model, for example the return temperature). The emitter starts at
+`emitter_temperature_measurement_key` or, without one, at the estimate of the emitter observer
+(`distribution_observer`, from the room and water history); a buffer needs
+`buffer_temperature_measurement_key`. The coefficient of performance follows the configured
+delivery temperature or heating curve, not the water node. For underfloor heating the screed
+belongs to the emitter and not to the building mass of `model_parameters`.
+
+#### Calibration of the building model
+
+With `thermal.zones.<zone>.calibration` the planning refits `model_parameters` from the measured
+room and outdoor temperature and the delivered heat of the source (`thermal_power_measurement_key`)
+of the last `days` once the last fit is older than `refit_hours`. A fit is admitted only if it
+passes the held-out check of the fitting and every rate stays within `max_change_factor` of the
+configured prior; otherwise the last admitted fit, else the prior, is used. Admitted fits are
+kept in `<data folder>/thermal_calibration.json`, never in the configuration.
 
 #### Defrost: `frost_physics`
 
@@ -345,8 +367,8 @@ its last setpoint needs a local fallback if communication fails.
 
 ## Limits of the first version
 
-- Heat pumps with a performance map and direct or air distribution only; the building model is
-  not learned, it comes from the configuration.
+- Heat pumps with a performance map and direct, air or water distribution; the building model
+  comes from the configuration or, with `calibration`, from a fit of the measurements.
 - The heat pump is planned in time steps of the grid (900 or 3600 s), the comfort band is checked
   at the start of a step.
 - Households with several heat sources plan each source with its own zone.

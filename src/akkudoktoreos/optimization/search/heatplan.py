@@ -22,7 +22,7 @@ guard of the search decides on the exact objective. The program has
   program proposes, the exact objective of the guard decides. ``Q_first`` is the first point with
   heat: without a minimum modulation map the table starts at 0 W, and a ramp relative to that
   point would count any heat as thousands of starts,
-- the temperatures of all states (2 or 3) from the exact discretised dynamics,
+- the temperatures of all states (2 to 5) from the exact discretised dynamics,
 - slacks for the room temperature below the comfort minimum or above the comfort maximum
   (comfort price per Kelvin hour), below the protection minimum (protection price) and for the
   end value of the stored heat per state (the deficit against the reference state times the value

@@ -56,6 +56,10 @@ from akkudoktoreos.thermal.thermalcomfort import (
 from akkudoktoreos.thermal.thermaldistribution import (
     AirDistributionSettings,
     DirectDistributionSettings,
+    WaterDistributionSettings,
+)
+from akkudoktoreos.thermal.thermaldistributionlearning import (
+    estimate_emitter_temperature,
 )
 from akkudoktoreos.thermal.thermallearning import (
     estimate_thermal_state,
@@ -721,7 +725,83 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
             if air_sample.value is None:
                 raise ValueError(f"The air temperature measurement {key!r} has no value.")
             values.append(float(air_sample.value))
+        if isinstance(distribution, WaterDistributionSettings):
+            values.extend(await self._water_state(zone, distribution, room, values, now, age))
         return np.array(values, dtype=float)
+
+    async def _water_state(
+        self,
+        zone: ThermalZoneSettings,
+        distribution: WaterDistributionSettings,
+        room: list[MeasurementSample],
+        building: list[float],
+        now: datetime,
+        age: int,
+    ) -> list[float]:
+        """Return the water, emitter (and buffer) temperatures at the run time.
+
+        The water node is the bound water temperature (the measurement must mean the mixed
+        loop temperature of the model, e.g. the return). The emitter is measured when a sensor
+        is bound, else estimated from the room and water history with the emitter observer
+        (``distribution_observer``). A buffer needs its measurement.
+        """
+        bindings = zone.distribution_measurements
+        name = zone.zone_id
+
+        async def latest(key: Optional[str], what: str) -> float:
+            if key is None:
+                raise ValueError(
+                    f"Thermal zone {name!r} has a water distribution and needs "
+                    f"distribution_measurements.{what}_temperature_measurement_key."
+                )
+            samples = await self._history(
+                key, f"{what} temperature of zone {name}", zone.state_history_hours, now
+            )
+            sample = _latest(samples, now, age, f"the {what} temperature of {name}")
+            if sample.value is None:
+                raise ValueError(f"The {what} temperature measurement {key!r} has no value.")
+            return float(sample.value)
+
+        water_key = bindings.water_temperature_measurement_key
+        water = await latest(water_key, "water")
+        if bindings.emitter_temperature_measurement_key is not None:
+            emitter = await latest(bindings.emitter_temperature_measurement_key, "emitter")
+        else:
+            observer = zone.distribution_observer
+            if observer is None:
+                raise ValueError(
+                    f"Thermal zone {name!r} has a water distribution without an emitter "
+                    "measurement; configure distribution_observer to estimate it."
+                )
+            water_history = measured_samples(
+                await self._history(
+                    water_key,
+                    f"water temperature of zone {name}",
+                    zone.state_history_hours,
+                    now,
+                ),
+                now,
+            )
+            bounds = distribution.emitter_temperature_bounds
+            estimate = estimate_emitter_temperature(
+                room,
+                water_history,
+                now=now,
+                capacity_j_per_k=distribution.emitter_capacity_j_per_k,
+                water_conductance_w_per_k=distribution.water_to_emitter_conductance_w_per_k,
+                room_conductance_w_per_k=distribution.emitter_to_room_conductance_w_per_k,
+                minimum_temperature_c=min(bounds.min_temperature_c, building[0]),
+                maximum_temperature_c=bounds.max_temperature_c,
+                maximum_initial_uncertainty_c=observer.maximum_emitter_uncertainty_c,
+                max_age_seconds=age,
+                minimum_history_hours=zone.minimum_state_history_hours,
+                maximum_steps=observer.maximum_steps,
+            )
+            emitter = estimate.temperature_c
+        values = [water, emitter]
+        if distribution.buffer is not None:
+            values.append(await latest(bindings.buffer_temperature_measurement_key, "buffer"))
+        return values
 
     def _operating_state(self, source: HeatSourceSettings, power: list[MeasurementSample]) -> bool:
         """Return whether the heat source was running before slot 0.
