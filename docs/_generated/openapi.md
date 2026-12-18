@@ -1,6 +1,6 @@
 # Akkudoktor-EOS
 
-**Version**: `v0.4.1.dev2612182016692138`
+**Version**: `v0.4.1.dev2612182167181065`
 
 <!-- pyml disable line-length -->
 **Description**: This project provides a comprehensive solution for simulating and optimizing an energy system based on renewable energy sources. With a focus on photovoltaic (PV) systems, battery storage (batteries), load management (consumer requirements), heat pumps, electric vehicles, and consideration of electricity price data, this system enables forecasting and optimization of energy flow and costs over a specified period.
@@ -858,6 +858,39 @@ Get the latest energy management plan.
 **Responses**:
 
 - **200**: Successful Response
+
+---
+
+## GET /v1/energy-management/plan/summary
+
+<!-- pyml disable line-length -->
+**Links**: [local](http://localhost:8503/docs#/default/fastapi_energy_management_plan_summary_get_v1_energy-management_plan_summary_get), [eos](https://petstore3.swagger.io/?url=https://raw.githubusercontent.com/Akkudoktor-EOS/EOS/refs/heads/main/openapi.json#/default/fastapi_energy_management_plan_summary_get_v1_energy-management_plan_summary_get)
+<!-- pyml enable line-length -->
+
+Fastapi Energy Management Plan Summary Get
+
+<!-- pyml disable line-length -->
+```python
+"""
+Key figures of the latest plan for people, next to the plan of another EOS.
+
+Planned grid costs, energy and starts of every heat source, the share of their energy
+in the cheapest slots, the planned temperatures against the comfort band and the state
+of charge of the batteries, from now on for ``hours``. With
+``server.plan_comparison_url`` the plan of that EOS is summarised the same way.
+"""
+```
+<!-- pyml enable line-length -->
+
+**Parameters**:
+
+- `hours` (query, optional): Length of the horizon [h].
+
+**Responses**:
+
+- **200**: Successful Response
+
+- **422**: Validation Error
 
 ---
 

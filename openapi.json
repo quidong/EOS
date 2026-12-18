@@ -8,7 +8,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "version": "v0.4.1.dev2612182016692138"
+    "version": "v0.4.1.dev2612182167181065"
   },
   "paths": {
     "/v1/measurement/battery-capacity/{battery_id}": {
@@ -3455,6 +3455,54 @@
         }
       }
     },
+    "/v1/energy-management/plan/summary": {
+      "get": {
+        "tags": [
+          "energy-management"
+        ],
+        "summary": "Fastapi Energy Management Plan Summary Get",
+        "description": "Key figures of the latest plan for people, next to the plan of another EOS.\n\nPlanned grid costs, energy and starts of every heat source, the share of their energy\nin the cheapest slots, the planned temperatures against the comfort band and the state\nof charge of the batteries, from now on for ``hours``. With\n``server.plan_comparison_url`` the plan of that EOS is summarised the same way.",
+        "operationId": "fastapi_energy_management_plan_summary_get_v1_energy_management_plan_summary_get",
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 168,
+              "exclusiveMinimum": 0,
+              "description": "Length of the horizon [h].",
+              "default": 24.0,
+              "title": "Hours"
+            },
+            "description": "Length of the horizon [h]."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanComparison"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/energy-management/optimization/solution/OHMRAKEL42": {
       "get": {
         "tags": [
@@ -5887,6 +5935,45 @@
         "type": "object",
         "title": "BatteryProfileAdjustment",
         "description": "How a battery unit differs from its battery profile.\n\nEach field is named after the profile field it adjusts. None keeps the\nprofile value."
+      },
+      "BatterySummary": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "title": "Device Id",
+            "description": "Device id."
+          },
+          "soc_start_pct": {
+            "type": "number",
+            "title": "Soc Start Pct",
+            "description": "At the start [%]."
+          },
+          "soc_end_pct": {
+            "type": "number",
+            "title": "Soc End Pct",
+            "description": "At the end [%]."
+          },
+          "soc_min_pct": {
+            "type": "number",
+            "title": "Soc Min Pct",
+            "description": "Lowest [%]."
+          },
+          "soc_max_pct": {
+            "type": "number",
+            "title": "Soc Max Pct",
+            "description": "Highest [%]."
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id",
+          "soc_start_pct",
+          "soc_end_pct",
+          "soc_min_pct",
+          "soc_max_pct"
+        ],
+        "title": "BatterySummary",
+        "description": "Planned state of charge of one battery or vehicle within the horizon."
       },
       "BlockedInterval": {
         "properties": {
@@ -11364,6 +11451,129 @@
         ],
         "title": "HeatSourceSettings",
         "description": "Describe electrical limits and zone bindings without controlling a heater.\n\nPower is electrical input in watts, not delivered heat. No efficiency, COP,\ndevice protocol or learned-model defaults are inferred by this model."
+      },
+      "HeatSourceSummary": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id",
+            "description": "Device id of the heat source."
+          },
+          "electric_kwh": {
+            "type": "number",
+            "title": "Electric Kwh",
+            "description": "Planned electric energy."
+          },
+          "heat_kwh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat Kwh",
+            "description": "Planned heat, if the plan has it."
+          },
+          "starts": {
+            "type": "integer",
+            "title": "Starts",
+            "description": "Slots in which the source starts to run."
+          },
+          "mean_price_amt_kwh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Price Amt Kwh",
+            "description": "Electricity price weighted by the planned energy."
+          },
+          "cheap_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheap Share",
+            "description": "Share of the planned energy in the cheapest third of the slots."
+          },
+          "temperature_min_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature Min C",
+            "description": "Lowest planned temperature."
+          },
+          "temperature_max_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature Max C",
+            "description": "Highest planned temperature."
+          },
+          "comfort_min_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfort Min C",
+            "description": "Lower end of the comfort band."
+          },
+          "comfort_max_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfort Max C",
+            "description": "Upper end of the comfort band."
+          },
+          "hours_outside_comfort": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Outside Comfort",
+            "description": "Hours with a planned temperature outside the band."
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "electric_kwh",
+          "starts"
+        ],
+        "title": "HeatSourceSummary",
+        "description": "Planned operation of one heat source within the horizon."
       },
       "HomeApplianceCommonSettings-Input": {
         "properties": {
@@ -18010,6 +18220,184 @@
         "title": "PVForecastVrmCommonSettings",
         "description": "Common settings for PV forecast VRM API."
       },
+      "PlanComparison": {
+        "properties": {
+          "hours": {
+            "type": "number",
+            "title": "Hours",
+            "description": "Length of the horizon [h]."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanSummary",
+            "description": "Plan of this EOS."
+          },
+          "reference_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Url",
+            "description": "EOS the plan is compared with."
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plan of the other EOS."
+          },
+          "reference_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Error",
+            "description": "Why the other plan is missing."
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes",
+            "description": "Differences that make the figures hard to compare."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hours",
+          "plan"
+        ],
+        "title": "PlanComparison",
+        "description": "Summary of this plan and, if configured, of the plan of another EOS."
+      },
+      "PlanSummary": {
+        "properties": {
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At",
+            "description": "Time the plan was made."
+          },
+          "start_datetime": {
+            "type": "string",
+            "title": "Start Datetime",
+            "description": "Start of the horizon."
+          },
+          "end_datetime": {
+            "type": "string",
+            "title": "End Datetime",
+            "description": "End of the horizon."
+          },
+          "slots": {
+            "type": "integer",
+            "title": "Slots",
+            "description": "Slots of the plan in the horizon."
+          },
+          "costs_amt": {
+            "type": "number",
+            "title": "Costs Amt",
+            "description": "Planned grid costs."
+          },
+          "revenue_amt": {
+            "type": "number",
+            "title": "Revenue Amt",
+            "description": "Planned feed-in revenue."
+          },
+          "net_amt": {
+            "type": "number",
+            "title": "Net Amt",
+            "description": "Costs minus revenue."
+          },
+          "grid_import_kwh": {
+            "type": "number",
+            "title": "Grid Import Kwh",
+            "description": "Planned grid import."
+          },
+          "grid_export_kwh": {
+            "type": "number",
+            "title": "Grid Export Kwh",
+            "description": "Planned grid export."
+          },
+          "load_kwh": {
+            "type": "number",
+            "title": "Load Kwh",
+            "description": "Planned house load."
+          },
+          "pv_kwh": {
+            "type": "number",
+            "title": "Pv Kwh",
+            "description": "PV forecast."
+          },
+          "base_load_kwh": {
+            "type": "number",
+            "title": "Base Load Kwh",
+            "description": "Load forecast."
+          },
+          "mean_price_amt_kwh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Price Amt Kwh",
+            "description": "Mean electricity price of the slots."
+          },
+          "heat_sources": {
+            "items": {
+              "$ref": "#/components/schemas/HeatSourceSummary"
+            },
+            "type": "array",
+            "title": "Heat Sources",
+            "description": "Planned heat sources."
+          },
+          "batteries": {
+            "items": {
+              "$ref": "#/components/schemas/BatterySummary"
+            },
+            "type": "array",
+            "title": "Batteries",
+            "description": "Planned batteries."
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_datetime",
+          "end_datetime",
+          "slots",
+          "costs_amt",
+          "revenue_amt",
+          "net_amt",
+          "grid_import_kwh",
+          "grid_export_kwh",
+          "load_kwh",
+          "pv_kwh",
+          "base_load_kwh"
+        ],
+        "title": "PlanSummary",
+        "description": "Key figures of a plan within a horizon."
+      },
       "PlanningWarning": {
         "properties": {
           "code": {
@@ -18672,6 +19060,21 @@
             "description": "Public EOSdash base URL for redirects and error-page links, including an optional proxy path prefix. Set this for reverse proxies or mapped ports; it does not change the bind address. Without it, direct access uses the request host and EOSdash port. Raw forwarded headers are not used.",
             "examples": [
               "https://energy.example.com/dashboard"
+            ]
+          },
+          "plan_comparison_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Comparison Url",
+            "description": "Base URL of another EOS whose plan the plan summary (/v1/energy-management/plan/summary, EOSdash Overview) shows next to the plan of this EOS, e.g. the productive EOS during a shadow operation.",
+            "examples": [
+              "http://192.168.1.10:8503"
             ]
           },
           "eosdash_supervise_interval_sec": {

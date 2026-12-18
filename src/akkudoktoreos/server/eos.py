@@ -24,6 +24,7 @@ from urllib.parse import quote, urlsplit
 
 import pandas as pd
 import psutil
+import requests
 import uvicorn
 from fastapi import Body, Depends, FastAPI
 from fastapi import Path as FastapiPath
@@ -81,6 +82,12 @@ from akkudoktoreos.optimization.optimization import (
     OptimizationCommonSettings,
     OptimizationSolution,
     client_optimization_settings,
+)
+from akkudoktoreos.optimization.plansummary import (
+    PlanComparison,
+    comparison_notes,
+    horizon_start,
+    summarize_plan,
 )
 from akkudoktoreos.optimization.request import EnergyManagementRunRequest
 from akkudoktoreos.optimization.solutionmodel import Ohmrakel42Solution
@@ -2043,6 +2050,57 @@ def fastapi_energy_management_optimization_solution_get() -> OptimizationSolutio
         )
 
     return solution
+
+
+def _plan_comfort_bands() -> dict[str, tuple[float, float]]:
+    """Comfort band (lower, upper) per heat source from the zone it heats."""
+    config = get_config()
+    zones = config.thermal.zones or {}
+    bands: dict[str, tuple[float, float]] = {}
+    for source_id, source in (config.devices.heat_sources or {}).items():
+        zone_ids = list(getattr(source, "zone_ids", None) or [])
+        zone = zones.get(zone_ids[0]) if zone_ids else None
+        comfort = getattr(zone, "comfort", None) if zone is not None else None
+        if comfort is not None:
+            bands[str(source_id)] = (comfort.min_temperature_c, comfort.max_temperature_c)
+    return bands
+
+
+@app.get("/v1/energy-management/plan/summary", tags=["energy-management"])
+def fastapi_energy_management_plan_summary_get(
+    hours: float = Query(24.0, gt=0, le=168, description="Length of the horizon [h]."),
+) -> PlanComparison:
+    """Key figures of the latest plan for people, next to the plan of another EOS.
+
+    Planned grid costs, energy and starts of every heat source, the share of their energy
+    in the cheapest slots, the planned temperatures against the comfort band and the state
+    of charge of the batteries, from now on for ``hours``. With
+    ``server.plan_comparison_url`` the plan of that EOS is summarised the same way.
+    """
+    solution = get_ems().optimization_solution()
+    if solution is None:
+        raise EOSProblem(
+            status=404,
+            title="Plan summary failed",
+            detail="Run the energy management optimization first.",
+        )
+    start = horizon_start(to_datetime())
+    bands = _plan_comfort_bands()
+    own = summarize_plan(json.loads(solution.model_dump_json()), start, hours, bands)
+    comparison = PlanComparison(hours=hours, plan=own)
+    url = get_config().server.plan_comparison_url
+    if url:
+        comparison.reference_url = url
+        try:
+            response = requests.get(f"{url}/v1/energy-management/optimization/solution", timeout=15)
+            response.raise_for_status()
+            reference = summarize_plan(response.json(), start, hours, bands)
+        except (requests.RequestException, ValueError) as exc:
+            comparison.reference_error = str(exc)
+        else:
+            comparison.reference = reference
+            comparison.notes = comparison_notes(own, reference)
+    return comparison
 
 
 @app.get("/v1/energy-management/optimization/solution/OHMRAKEL42", tags=["energy-management"])

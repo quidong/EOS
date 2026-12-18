@@ -466,6 +466,17 @@ class ServerCommonSettings(SettingsBaseModel):
             "examples": ["https://energy.example.com/dashboard"],
         },
     )
+    plan_comparison_url: Optional[str] = Field(
+        default=None,
+        json_schema_extra={
+            "description": (
+                "Base URL of another EOS whose plan the plan summary "
+                "(/v1/energy-management/plan/summary, EOSdash Overview) shows next to the plan "
+                "of this EOS, e.g. the productive EOS during a shadow operation."
+            ),
+            "examples": ["http://192.168.1.10:8503"],
+        },
+    )
     eosdash_supervise_interval_sec: int = Field(
         default=10,
         json_schema_extra={
@@ -501,7 +512,7 @@ class ServerCommonSettings(SettingsBaseModel):
         },
     )
 
-    @field_validator("eosdash_public_url")
+    @field_validator("eosdash_public_url", "plan_comparison_url")
     @classmethod
     def validate_eosdash_public_url(cls, value: Optional[str]) -> Optional[str]:
         """Require an absolute HTTP(S) base URL without credentials or query data."""
@@ -520,10 +531,10 @@ class ServerCommonSettings(SettingsBaseModel):
             or "\\" in value
             or any(character.isspace() or ord(character) < 32 for character in value)
         ):
-            raise ValueError("EOSdash public URL must be an absolute HTTP(S) base URL.")
+            raise ValueError("The URL must be an absolute HTTP(S) base URL.")
         # Accessing port also validates its numeric range.
         if parsed.port == 0:
-            raise ValueError("EOSdash public URL port must be positive.")
+            raise ValueError("The URL port must be positive.")
         return value.rstrip("/")
 
     @field_validator("host", "eosdash_host", mode="before")

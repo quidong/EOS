@@ -11,6 +11,25 @@ allowing for seamless integration with a wide range of home automation systems.
 `EOSdash` is a lightweight support dashboard for EOS. It is pre-integrated with EOS. When enabled,
 it can be accessed by navigating to [http://localhost:8503](http://localhost:8503) in your browser.
 
+### Overview page
+
+The **Overview** page shows the current plan the way a home dashboard does:
+
+- the key figures of the next 24 hours: planned grid costs, import and export, the energy of
+  every heat source, its share in the cheapest third of the slots, the price paid for it, how
+  often it starts, the planned temperatures against the comfort band and the state of charge of
+  the batteries;
+- planned energy per hour (base load and heat sources stacked, PV, grid import, price);
+- planned temperatures with the comfort band and the measured values of the last day;
+- planned heat and electric power of the heat sources, planned state of charge.
+
+The key figures come from `GET /v1/energy-management/plan/summary?hours=24`. With
+`server.plan_comparison_url` (base URL of another EOS) the plan of that EOS is summarised the
+same way and shown next to it, with the difference (green: better in this plan) and notes on
+what makes the two plans hard to compare, such as different load forecasts. This helps in a
+shadow operation, where a second EOS plans with the same data but switches nothing. Two plans
+are compared, not what happened.
+
 ## Node-RED
 
 [Node-RED](https://nodered.org/) is a programming tool designed for connecting hardware devices,

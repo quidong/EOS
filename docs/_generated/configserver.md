@@ -12,6 +12,7 @@
 | eosdash_public_url | `EOS_SERVER__EOSDASH_PUBLIC_URL` | `Optional[str]` | `rw` | `None` | Public EOSdash base URL for redirects and error-page links, including an optional proxy path prefix. Set this for reverse proxies or mapped ports; it does not change the bind address. Without it, direct access uses the request host and EOSdash port. Raw forwarded headers are not used. |
 | eosdash_supervise_interval_sec | `EOS_SERVER__EOSDASH_SUPERVISE_INTERVAL_SEC` | `int` | `rw` | `10` | Supervision interval for EOS server to supervise EOSdash [seconds]. |
 | host | `EOS_SERVER__HOST` | `str` | `rw` | `127.0.0.1` | EOS server IP address. Defaults to 127.0.0.1. |
+| plan_comparison_url | `EOS_SERVER__PLAN_COMPARISON_URL` | `Optional[str]` | `rw` | `None` | Base URL of another EOS whose plan the plan summary (/v1/energy-management/plan/summary, EOSdash Overview) shows next to the plan of this EOS, e.g. the productive EOS during a shadow operation. |
 | port | `EOS_SERVER__PORT` | `int` | `rw` | `8503` | EOS server IP port number. Defaults to 8503. |
 | reload | `EOS_SERVER__RELOAD` | `Optional[bool]` | `rw` | `False` | Enable server auto-reload for debugging or development. Default is False. Monitors the package directory for changes and reloads the server. |
 | run_as_user | `EOS_SERVER__RUN_AS_USER` | `Optional[str]` | `rw` | `None` | The name of the target user to switch to. If ``None`` (default), the current effective user is used and no privilege change is attempted. |
@@ -35,6 +36,7 @@
            "eosdash_host": "127.0.0.1",
            "eosdash_port": 8504,
            "eosdash_public_url": "https://energy.example.com/dashboard",
+           "plan_comparison_url": "http://192.168.1.10:8503",
            "eosdash_supervise_interval_sec": 10,
            "run_as_user": null,
            "reload": true

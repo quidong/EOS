@@ -32,6 +32,7 @@ from akkudoktoreos.server.dash.context import (
     safe_asset_path,
 )
 from akkudoktoreos.server.dash.footer import Footer
+from akkudoktoreos.server.dash.overview import Overview
 from akkudoktoreos.server.dash.plan import Plan
 from akkudoktoreos.server.dash.prediction import Prediction
 from akkudoktoreos.server.dash.profile import Profile
@@ -297,6 +298,7 @@ def get_eosdash(request: Request):  # type: ignore
         Page(
             None,
             {
+                "Overview": "/eosdash/overview",
                 "Plan": "/eosdash/plan",
                 "Prediction": "/eosdash/prediction",
                 "Config": "/eosdash/configuration",
@@ -509,6 +511,20 @@ def post_eosdash_plan(request: Request, data: dict):  # type: ignore
         Plan: The Plan page component.
     """
     return Plan(*eos_server(), data)
+
+
+@app.get("/eosdash/overview")
+def get_eosdash_overview(request: Request, data: dict):  # type: ignore
+    """Serve the EOSdash Overview page.
+
+    Args:
+        request (Request): The incoming FastHTML request.
+        data (dict): Optional query data, for example dark mode.
+
+    Returns:
+        Overview: The Overview page component.
+    """
+    return Overview(*eos_server(), display_parameters(data, "dark"))
 
 
 @app.get("/eosdash/prediction")

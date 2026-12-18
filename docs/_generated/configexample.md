@@ -581,6 +581,7 @@
            "eosdash_host": "127.0.0.1",
            "eosdash_port": 8504,
            "eosdash_public_url": "https://energy.example.com/dashboard",
+           "plan_comparison_url": "http://192.168.1.10:8503",
            "eosdash_supervise_interval_sec": 10,
            "run_as_user": null,
            "reload": true
