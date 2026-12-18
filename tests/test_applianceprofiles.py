@@ -16,7 +16,10 @@ import pendulum
 import pytest
 from test_requestfixtures import fake_measurement_fixture  # noqa: F401
 
-from akkudoktoreos.adapter.homeassistant import HomeAssistantAdapter
+from akkudoktoreos.adapter.homeassistant import (
+    HomeAssistantAdapter,
+    hold_entity_changes,
+)
 from akkudoktoreos.core.ems import EnergyManagementStage
 from akkudoktoreos.devices.applianceprofiles import (
     PROFILE_INTERVAL_SECONDS,
@@ -368,29 +371,51 @@ async def test_adapter_imports_the_history_of_marked_keys(config_eos: Any, monke
     measurement.update_value = AsyncMock()
     monkeypatch.setattr(HomeAssistantAdapter, "measurement", measurement, raising=False)
     monkeypatch.setattr(HomeAssistantAdapter, "get_entity_state", lambda self, entity_id: "5")
-    history = [
-        (to_datetime("2026-10-22T09:00:00+02:00"), 0.0),
-        (to_datetime("2026-10-22T09:01:00+02:00"), 4200.0),
-        (to_datetime("2026-10-22T09:21:00+02:00"), 180.0),
-    ]
     calls: list[Any] = []
 
-    def fake_history(self: Any, entity_id: str, start: Any, end: Any) -> list[Any]:
+    def fake_changes(self: Any, entity_id: str, start: Any, end: Any) -> list[Any]:
+        # three changes in the 7 minutes before the end of the import
         calls.append((entity_id, start, end))
-        return history
+        return [
+            (end.subtract(minutes=7), 0.0),
+            (end.subtract(minutes=6), 4200.0),
+            (end.subtract(minutes=1), 180.0),
+        ]
 
-    monkeypatch.setattr(HomeAssistantAdapter, "get_entity_history", fake_history)
+    monkeypatch.setattr(HomeAssistantAdapter, "get_entity_changes", fake_changes)
     object.__setattr__(adapter, "_history_imported", {})
     await adapter._update_data()
     written = [c.args for c in measurement.update_value.await_args_list]
     power = [(when, value) for (when, key, value) in written if key == "washer.power"]
-    # the history, then the current state as the observation
-    assert [value for _, value in power] == [0.0, 4200.0, 180.0, 5.0]
+    # the history with every value held until its change, then the current state
+    assert [value for _, value in power] == [0.0, 4200.0, 4200.0, 4200.0, 180.0, 5.0]
     assert any(key == "washer.program" and value == 5.0 for (_, key, value) in written)
     assert [c[0] for c in calls] == ["sensor.washer_power"]
     # the next import continues where the last one ended
     await adapter._update_data()
     assert calls[1][1] == calls[0][2]
+
+
+def test_held_history_repeats_a_value_until_it_changes():
+    start = to_datetime("2026-10-22T07:00:00+00:00")
+    changes = [
+        (start, 20.0),
+        (start.add(minutes=5), 21.0),
+        (start.add(minutes=6), None),  # unavailable: no value until the next change
+        (start.add(minutes=10), 22.0),
+    ]
+    samples = hold_entity_changes(changes, start.add(minutes=13), 120)
+    assert [(when.minute, value) for when, value in samples] == [
+        (0, 20.0),
+        (2, 20.0),
+        (4, 20.0),
+        (5, 21.0),
+        (10, 22.0),
+        (12, 22.0),
+    ]
+    assert hold_entity_changes([], start, 120) == []
+    with pytest.raises(ValueError):
+        hold_entity_changes(changes, start, 0)
 
 
 def test_entity_history_keeps_numeric_states(config_eos: Any, monkeypatch: Any):

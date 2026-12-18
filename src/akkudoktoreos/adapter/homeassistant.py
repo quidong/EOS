@@ -27,6 +27,9 @@ HOMEASSISTANT_ENTITY_ID_PREFIX = "sensor.eos_"
 
 # Longest history imported for a key of device_measurement_history_keys [h].
 HISTORY_IMPORT_MAX_HOURS = 48
+HISTORY_IMPORT_HOLD_SECONDS = 120
+"""Home Assistant stores a state only when it changes. The imported history repeats a value
+at this step until the next change, so a constant temperature stays a fresh measurement."""
 
 
 def homeassistant_api(
@@ -58,6 +61,37 @@ def homeassistant_api(
                 f"add-on set '{purpose}.base_url' and '{purpose}.token'."
             )
     return api, {"Authorization": f"Bearer {bearer}", "Content-Type": "application/json"}
+
+
+def hold_entity_changes(
+    changes: list[tuple[DateTime, Optional[float]]], end: DateTime, step_seconds: float
+) -> list[tuple[DateTime, float]]:
+    """Samples of a Home Assistant history with every value held until the next change.
+
+    Home Assistant keeps a state until it changes and records only the change. Each
+    numeric state is written at its change and then every ``step_seconds`` until the next
+    change or ``end``. A non-numeric state (``None``, e.g. ``unavailable``) ends the hold.
+
+    Args:
+        changes: State changes, oldest first; ``None`` for a state that is not a number.
+        end: End of the imported period.
+        step_seconds: Repeat interval of a held value.
+
+    Returns:
+        Samples (time, value), oldest first.
+    """
+    if step_seconds <= 0:
+        raise ValueError("step_seconds must be positive")
+    samples: list[tuple[DateTime, float]] = []
+    for index, (when, value) in enumerate(changes):
+        if value is None:
+            continue
+        until = changes[index + 1][0] if index + 1 < len(changes) else end
+        at = when
+        while at < until:
+            samples.append((at, value))
+            at = at.add(seconds=step_seconds)
+    return samples
 
 
 class HomeAssistantAdapterCommonSettings(SettingsBaseModel):
@@ -169,7 +203,9 @@ class HomeAssistantAdapterCommonSettings(SettingsBaseModel):
                 "Keys of 'device_measurement_entity_ids' whose Home Assistant history (every "
                 "state change since the last import, at most "
                 f"{HISTORY_IMPORT_MAX_HOURS} h) is imported instead of only the current "
-                "state, e.g. the power of an appliance whose load profile is learned."
+                "state, e.g. the power of an appliance whose load profile is learned. A value "
+                f"is repeated every {HISTORY_IMPORT_HOLD_SECONDS} s until it changes or the "
+                "entity becomes unavailable."
             ),
             "examples": [["washer.power"]],
         },
@@ -424,10 +460,12 @@ class HomeAssistantAdapter(AdapterProvider):
             debug_msg = f"Updated {entity_id} = {state_value}"
             logger.debug(debug_msg)
 
-    def get_entity_history(
+    def get_entity_changes(
         self, entity_id: str, start: DateTime, end: DateTime
-    ) -> list[tuple[DateTime, float]]:
-        """Return the numeric state changes of an entity between start and end.
+    ) -> list[tuple[DateTime, Optional[float]]]:
+        """Return the state changes of an entity between start and end.
+
+        A state that is not a number (``unavailable``, ``unknown``, ``on``) is ``None``.
 
         Raises:
             ValueError: If Home Assistant rejects the request.
@@ -444,25 +482,46 @@ class HomeAssistantAdapter(AdapterProvider):
         resp = requests.get(url, headers=headers, params=params, timeout=30)
         if not resp.ok:
             raise ValueError(f"Failed to read the history of {entity_id}: {resp.text}")
-        samples: list[tuple[DateTime, float]] = []
+        changes: list[tuple[DateTime, Optional[float]]] = []
         for series in resp.json():
             for item in series:
                 value = self._convert_entity_state(str(item.get("state", "")))
-                if isinstance(value, bool) or not isinstance(value, float):
-                    continue
                 stamp = item.get("last_changed") or item.get("last_updated")
-                if stamp:
-                    samples.append((to_datetime(stamp), value))
-        return samples
+                if not stamp:
+                    continue
+                number = None if isinstance(value, bool) or not isinstance(value, float) else value
+                changes.append((to_datetime(stamp), number))
+        changes.sort(key=lambda change: change[0])
+        return changes
+
+    def get_entity_history(
+        self, entity_id: str, start: DateTime, end: DateTime
+    ) -> list[tuple[DateTime, float]]:
+        """Return the numeric state changes of an entity between start and end.
+
+        Raises:
+            ValueError: If Home Assistant rejects the request.
+        """
+        return [
+            (when, value)
+            for when, value in self.get_entity_changes(entity_id, start, end)
+            if value is not None
+        ]
 
     async def _import_entity_history(self, measurement_key: str, entity_id: str) -> int:
-        """Import every state change since the last import into a measurement key."""
+        """Import the history since the last import into a measurement key.
+
+        Every numeric state is repeated every ``HISTORY_IMPORT_HOLD_SECONDS`` until the next
+        change (see ``hold_entity_changes``).
+        """
         end = to_datetime()
         earliest = end.subtract(hours=HISTORY_IMPORT_MAX_HOURS)
         start = self._history_imported.get(measurement_key, earliest)
         if start < earliest:
             start = earliest
-        samples = self.get_entity_history(entity_id, start, end)
+        samples = hold_entity_changes(
+            self.get_entity_changes(entity_id, start, end), end, HISTORY_IMPORT_HOLD_SECONDS
+        )
         for when, value in samples:
             await self.measurement.update_value(when, measurement_key, value)
         self._history_imported[measurement_key] = end

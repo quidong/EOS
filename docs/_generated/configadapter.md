@@ -149,7 +149,7 @@ Devices are addressed by their device_id. The setting must exist. |
 The device ids (resource ids) have to be prepended by 'sensor.eos_' to build the entity_id.
 E.g. The instruction for device id 'battery1' becomes the entity_id 'sensor.eos_battery1'. |
 | device_measurement_entity_ids | `Optional[dict[str, str]]` | `rw` | `None` | Mapping of EOS device measurement keys to Home Assistant entity IDs. Registered keys such as 'battery1-soc-factor' are accepted; legacy underscore spellings are resolved when they uniquely match a registered key. |
-| device_measurement_history_keys | `Optional[list[str]]` | `rw` | `None` | Keys of 'device_measurement_entity_ids' whose Home Assistant history (every state change since the last import, at most 48 h) is imported instead of only the current state, e.g. the power of an appliance whose load profile is learned. |
+| device_measurement_history_keys | `Optional[list[str]]` | `rw` | `None` | Keys of 'device_measurement_entity_ids' whose Home Assistant history (every state change since the last import, at most 48 h) is imported instead of only the current state, e.g. the power of an appliance whose load profile is learned. A value is repeated every 120 s until it changes or the entity becomes unavailable. |
 | eos_device_instruction_entity_ids | `list[str]` | `ro` | `N/A` | Entity IDs for energy management instructions available at EOS. |
 | eos_solution_entity_ids | `list[str]` | `ro` | `N/A` | Entity IDs for optimization solution available at EOS. |
 | grid_export_emr_entity_ids | `Optional[list[str]]` | `rw` | `None` | Entity ID(s) of export to grid energy meter readings [kWh] |

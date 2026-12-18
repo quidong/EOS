@@ -8,7 +8,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "version": "v0.4.1.dev2612181888781621"
+    "version": "v0.4.1.dev2612182016692138"
   },
   "paths": {
     "/v1/measurement/battery-capacity/{battery_id}": {
@@ -12186,7 +12186,7 @@
               }
             ],
             "title": "Device Measurement History Keys",
-            "description": "Keys of 'device_measurement_entity_ids' whose Home Assistant history (every state change since the last import, at most 48 h) is imported instead of only the current state, e.g. the power of an appliance whose load profile is learned.",
+            "description": "Keys of 'device_measurement_entity_ids' whose Home Assistant history (every state change since the last import, at most 48 h) is imported instead of only the current state, e.g. the power of an appliance whose load profile is learned. A value is repeated every 120 s until it changes or the entity becomes unavailable.",
             "examples": [
               [
                 "washer.power"
@@ -12413,7 +12413,7 @@
               }
             ],
             "title": "Device Measurement History Keys",
-            "description": "Keys of 'device_measurement_entity_ids' whose Home Assistant history (every state change since the last import, at most 48 h) is imported instead of only the current state, e.g. the power of an appliance whose load profile is learned.",
+            "description": "Keys of 'device_measurement_entity_ids' whose Home Assistant history (every state change since the last import, at most 48 h) is imported instead of only the current state, e.g. the power of an appliance whose load profile is learned. A value is repeated every 120 s until it changes or the entity becomes unavailable.",
             "examples": [
               [
                 "washer.power"
