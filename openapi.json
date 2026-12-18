@@ -8,7 +8,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "version": "v0.4.1.dev2612181740715532"
+    "version": "v0.4.1.dev2612181888781621"
   },
   "paths": {
     "/v1/measurement/battery-capacity/{battery_id}": {
@@ -19703,6 +19703,56 @@
         "title": "ThermalDistributionObserverSettings",
         "description": "Opt-in solid/slab observer with an explicitly accepted initial-state width.\n\nThis limit bounds only propagated initial-state uncertainty under the\nconfigured physical parameters, not measurement noise or model error.\nThe zone's minimum state-history duration also applies to this observer."
       },
+      "ThermalPeriodicMinimumSettings": {
+        "properties": {
+          "temperature_c": {
+            "type": "number",
+            "maximum": 95.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Temperature C",
+            "description": "Temperature to reach [degC]."
+          },
+          "interval_days": {
+            "type": "number",
+            "maximum": 60.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Interval Days",
+            "description": "Longest time between two cycles [d].",
+            "default": 7.0
+          },
+          "hour": {
+            "type": "integer",
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Hour",
+            "description": "Local hour at which the cycle is planned (e.g. with PV surplus).",
+            "default": 15
+          },
+          "overdue_hours": {
+            "type": "number",
+            "maximum": 48.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Overdue Hours",
+            "description": "An overdue cycle is planned within this many hours from now [h].",
+            "default": 6.0
+          },
+          "reached_tolerance_c": {
+            "type": "number",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Reached Tolerance C",
+            "description": "A measured value this close below temperature_c counts as reached [K].",
+            "default": 0.5
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "temperature_c"
+        ],
+        "title": "ThermalPeriodicMinimumSettings",
+        "description": "Reach a temperature at least once per interval, e.g. a legionella cycle of a water tank.\n\nThe last time the zone temperature reached ``temperature_c`` is read from its measured\nhistory. When the next one is due within the horizon, the comfort minimum of one slot is\nraised to ``temperature_c``: the first slot at the local ``hour`` from one day before it is\ndue, or, when overdue, the first slot at that hour from now on and no later than\n``overdue_hours`` from now."
+      },
       "ThermalPlan": {
         "properties": {
           "zone_id": {
@@ -20024,6 +20074,46 @@
               }
             ],
             "title": "Outdoor Temperature Measurement Key"
+          },
+          "ambient_temperature_c": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 50.0,
+                "minimum": -30.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ambient Temperature C",
+            "description": "Optional constant temperature around the zone [degC], e.g. the basement around a water tank. The zone loses heat to it instead of to the outdoor temperature; the outdoor forecast still rates the heat source. The outdoor measurement is then not needed."
+          },
+          "heat_draw_w": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat Draw W",
+            "description": "Optional mean heat drawn from the zone per local hour of the day [W], 24 values (e.g. hot water tapping). It lowers the temperature the zone loses heat to by draw / heat loss coefficient."
+          },
+          "periodic_minimum": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThermalPeriodicMinimumSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional: reach a temperature at least once per interval (legionella)."
           },
           "state_history_hours": {
             "type": "integer",

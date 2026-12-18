@@ -136,6 +136,7 @@ def build_thermal_device(
     profile: HeatPumpProfile,
     *,
     outdoor_c: npt.ArrayLike,
+    surroundings_c: Optional[npt.ArrayLike] = None,
     comfort_bands: Sequence[ThermalComfortBand],
     comfort_shortfall_c: Optional[float] = None,
     initial_temperature_c: npt.ArrayLike,
@@ -165,6 +166,11 @@ def build_thermal_device(
             with a buffer). The heat of the source enters the air, water or buffer node.
         profile: Heat pump with performance map or paired operating points.
         outdoor_c: Outdoor temperature forecast per slot [°C]; this also defines the horizon.
+            It rates the heat pump and, without ``surroundings_c``, is the temperature the zone
+            loses heat to.
+        surroundings_c: Optional temperature per slot the zone loses heat to [°C] (for example
+            the basement around a water tank, lowered by a heat draw); default the outdoor
+            temperature.
         comfort_bands: Room temperature band per slot; the band of a slot holds for the room
             temperature at the start of the slot.
         comfort_shortfall_c: Optional occupied temperature below which the weighted shortfall
@@ -217,6 +223,9 @@ def build_thermal_device(
     slots = len(outdoor)
     if slots == 0 or len(comfort_bands) != slots:
         raise ValueError("outdoor_c and comfort_bands need one value per slot.")
+    around = (
+        outdoor if surroundings_c is None else _per_slot(surroundings_c, slots, "surroundings_c")
+    )
     delivery = _per_slot(delivery_temperature_c, slots, "delivery_temperature_c")
     source_series = (
         None if source_temperature_c is None else np.asarray(source_temperature_c, dtype=float)
@@ -363,7 +372,7 @@ def build_thermal_device(
     # Reference state of the end value: holds the target temperature at the mean outdoor
     # temperature of the last 24 hours.
     last = max(slots - int(round(86400.0 / slot_seconds)), 0)
-    mean_outdoor = float(np.mean(outdoor[last:]))
+    mean_outdoor = float(np.mean(around[last:]))
     reference_room = (
         comfort_bands[-1].target_temperature_c if reference_room_c is None else reference_room_c
     )
@@ -377,7 +386,7 @@ def build_thermal_device(
         dynamics_a=dyn_a,
         dynamics_b=dyn_b,
         dynamics_e=dyn_e,
-        outdoor_c=outdoor,
+        outdoor_c=around,
         slot_hours=hours,
         comfort_min_c=shortfall,
         comfort_max_c=upper,

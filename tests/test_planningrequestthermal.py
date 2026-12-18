@@ -546,9 +546,10 @@ async def test_unsupported_sources_are_left_out_with_a_message(
         "zone_ids": ["living"],
     }
     devices = {**DEVICES, "heat_sources": {"hp1": room_heater}}
+    # An electric heater is planned (COP 1) but, like a heat pump, needs its power measurement.
     assert_not_planned(
         await resolve_task(config_eos, devices, {"bat1": 50}, extra=THERMAL),
-        "only heat pump sources",
+        "electric power of heat source hp1",
     )
     no_delivery = {
         **SOURCE,

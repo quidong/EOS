@@ -179,9 +179,10 @@ and a warning is logged and reported (`battery_soc_missing`, `vehicle_soc_missin
 ### Heat pump
 
 A heat source becomes a thermal device if it is `enabled`, of kind `heat_pump` with a performance
-map, and bound to exactly one enabled zone in `thermal.zones`. The zone needs calibrated building
-parameters (`model_parameters`), a comfort band (`comfort`) and the measurement keys of the room
-and outdoor temperature; the heat source needs `electric_power_measurement_key`. The start state is
+map or of kind `electric_room` (see below), and bound to exactly one enabled zone in
+`thermal.zones`. The zone needs calibrated building parameters (`model_parameters`), a comfort band
+(`comfort`) and the measurement keys of the room and outdoor temperature (or an
+`ambient_temperature_c`); the heat source needs `electric_power_measurement_key`. The start state is
 estimated from the measured histories. A negative delivered heat (the heat pump takes heat from the
 room while it defrosts) counts as heat taken from the room, down to the size of the heat pump (the
 largest heat of its performance map); a lower value is a sensor error and is rejected like a
@@ -234,6 +235,23 @@ loop of the model, for example the return temperature). The emitter starts at
 `buffer_temperature_measurement_key`. The coefficient of performance follows the configured
 delivery temperature or heating curve, not the water node. For underfloor heating the screed
 belongs to the emitter and not to the building mass of `model_parameters`.
+
+#### Water tanks and electric heaters
+
+A heat source of `kind` `electric_room` (for example a heating rod in a water tank) is planned
+like a heat pump whose heat equals its electricity, continuously from 0 (or
+`min_electric_power_w`) up to `max_electric_power_w`. Three zone settings describe a tank:
+
+- `ambient_temperature_c`: the tank loses heat to this constant temperature (the basement)
+  instead of the outdoor temperature; the outdoor measurement is then not needed.
+- `heat_draw_w`: 24 mean heat draws per local hour [W] (tapping). A draw `D` acts like a lower
+  surrounding temperature `T_around - D / UA` with the heat loss coefficient `UA` of the zone.
+- `periodic_minimum`: reach `temperature_c` at least every `interval_days` (legionella). The last
+  time the measured zone temperature reached it is read from its history; when the next cycle is
+  due within the horizon, the comfort minimum of one slot is raised to it: the first slot at the
+  local `hour` from one day before it is due, or, when overdue, the first slot at that hour within
+  `overdue_hours` from now (else the last slot of that window). The comfort price then makes the
+  planning heat with the cheapest energy before that slot, from the grid if needed.
 
 #### Calibration of the building model
 

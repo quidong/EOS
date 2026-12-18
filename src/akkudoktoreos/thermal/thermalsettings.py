@@ -53,6 +53,43 @@ class ThermalDistributionObserverSettings(SettingsBaseModel):
     maximum_steps: int = Field(default=20000, gt=0, le=200000, strict=True)
 
 
+class ThermalPeriodicMinimumSettings(SettingsBaseModel):
+    """Reach a temperature at least once per interval, e.g. a legionella cycle of a water tank.
+
+    The last time the zone temperature reached ``temperature_c`` is read from its measured
+    history. When the next one is due within the horizon, the comfort minimum of one slot is
+    raised to ``temperature_c``: the first slot at the local ``hour`` from one day before it is
+    due, or, when overdue, the first slot at that hour from now on and no later than
+    ``overdue_hours`` from now.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    temperature_c: FiniteNumber = Field(gt=0, le=95, description="Temperature to reach [degC].")
+    interval_days: float = Field(
+        default=7.0, gt=0, le=60, description="Longest time between two cycles [d]."
+    )
+    hour: int = Field(
+        default=15,
+        ge=0,
+        le=23,
+        strict=True,
+        description="Local hour at which the cycle is planned (e.g. with PV surplus).",
+    )
+    overdue_hours: float = Field(
+        default=6.0,
+        gt=0,
+        le=48,
+        description="An overdue cycle is planned within this many hours from now [h].",
+    )
+    reached_tolerance_c: FiniteNumber = Field(
+        default=0.5,
+        ge=0,
+        le=5,
+        description="A measured value this close below temperature_c counts as reached [K].",
+    )
+
+
 class ThermalZoneSettings(SettingsBaseModel):
     """Describe a staged room zone and its measurement bindings.
 
@@ -91,6 +128,29 @@ class ThermalZoneSettings(SettingsBaseModel):
         ),
     )
     outdoor_temperature_measurement_key: str | None = None
+    ambient_temperature_c: FiniteNumber | None = Field(
+        default=None,
+        ge=-30,
+        le=50,
+        description=(
+            "Optional constant temperature around the zone [degC], e.g. the basement around a "
+            "water tank. The zone loses heat to it instead of to the outdoor temperature; the "
+            "outdoor forecast still rates the heat source. The outdoor measurement is then "
+            "not needed."
+        ),
+    )
+    heat_draw_w: list[FiniteNumber] | None = Field(
+        default=None,
+        description=(
+            "Optional mean heat drawn from the zone per local hour of the day [W], 24 values "
+            "(e.g. hot water tapping). It lowers the temperature the zone loses heat to by "
+            "draw / heat loss coefficient."
+        ),
+    )
+    periodic_minimum: ThermalPeriodicMinimumSettings | None = Field(
+        default=None,
+        description="Optional: reach a temperature at least once per interval (legionella).",
+    )
     state_history_hours: int = Field(default=48, ge=1, le=168, strict=True)
     minimum_state_history_hours: int = Field(default=12, ge=1, le=168, strict=True)
     state_room_observation_window_seconds: int | None = Field(
@@ -242,6 +302,10 @@ class ThermalZoneSettings(SettingsBaseModel):
             raise ValueError(
                 "Air/water distribution requires a source-independent thermal building model"
             )
+        if self.heat_draw_w is not None and (
+            len(self.heat_draw_w) != 24 or any(value < 0 for value in self.heat_draw_w)
+        ):
+            raise ValueError("heat_draw_w needs 24 non-negative values, one per local hour.")
         return self
 
 

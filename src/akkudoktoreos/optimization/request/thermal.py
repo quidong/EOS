@@ -28,6 +28,7 @@ from loguru import logger
 
 from akkudoktoreos.core.coreabc import ConfigMixin, MeasurementMixin, PredictionMixin
 from akkudoktoreos.devices.heatpump import (
+    HeatPumpElectricalSettings,
     HeatPumpProfile,
     evaluate_water_heating_curve,
     infer_thermal_power_from_electric,
@@ -122,6 +123,57 @@ class ThermalDeviceInfo:
     protection_eur_per_kh: float
     presence_probability: Optional[tuple[Optional[float], ...]] = None
     presence_comfort_weight: Optional[np.ndarray] = None
+
+
+def electric_heater_configuration(
+    source: HeatSourceSettings, zone: ThermalZoneSettings
+) -> HeatPumpConfiguration:
+    """Return the performance map of an electric heater: heat equals electricity.
+
+    The map covers every outdoor and delivery temperature, from 0 (or the minimum electric
+    power) up to ``max_electric_power_w``. It heats water with a water distribution and air
+    otherwise.
+    """
+    water = zone.distribution is not None and zone.distribution.kind == "water"
+    corners = [(outdoor, delivery) for outdoor in (-50.0, 60.0) for delivery in (0.0, 100.0)]
+
+    def capacity(power_w: float) -> list[dict[str, float]]:
+        return [
+            {
+                "outdoor_temperature_c": outdoor,
+                "delivery_temperature_c": delivery,
+                "thermal_power_w": power_w,
+            }
+            for outdoor, delivery in corners
+        ]
+
+    profile = HeatPumpProfile.model_validate(
+        {
+            "profile_id": f"electric_{source.device_id}",
+            "heat_pump_type": "air_to_water" if water else "air_to_air",
+            "cop_points": [
+                {"outdoor_temperature_c": o, "delivery_temperature_c": d, "cop": 1.0}
+                for o, d in corners
+            ],
+            "thermal_max_points": capacity(source.max_electric_power_w),
+            "thermal_min_points": (
+                capacity(source.min_electric_power_w) if source.min_electric_power_w > 0 else []
+            ),
+            "cop_includes_defrost": True,
+            "provenance": {
+                "source": "electric_heater",
+                "quality": "user_supplied",
+                "electric_power_basis": "total_system",
+            },
+        }
+    )
+    return HeatPumpConfiguration(
+        custom_profile=profile,
+        delivery_temperature_c=50.0,
+        electrical=HeatPumpElectricalSettings(
+            standby_power_w=0.0, running_auxiliary_power_w=0.0, extras_are_outside_cop=True
+        ),
+    )
 
 
 def max_heat_w(profile: HeatPumpProfile) -> float:
@@ -282,19 +334,25 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
                 )
         return at_shared_comfort_price(devices), warnings
 
-    @staticmethod
-    def _heat_pump(source: HeatSourceSettings) -> HeatPumpConfiguration:
-        """Return the heat pump of a source, which the settings guarantee for its kind."""
+    def _heat_pump(self, source: HeatSourceSettings) -> HeatPumpConfiguration:
+        """Return the heat pump of a source; an electric heater as a map with COP 1.
+
+        An electric heater (``kind`` ``electric_room``, e.g. a heating rod in a water tank)
+        turns its electricity into heat one to one, continuously from 0 up to
+        ``max_electric_power_w``.
+        """
+        if source.kind == "electric_room":
+            return electric_heater_configuration(source, self._zone(source))
         if source.heat_pump is None:
             raise ValueError(f"Heat source {source.device_id} has no heat pump configuration.")
         return source.heat_pump
 
     def _zone(self, source: HeatSourceSettings) -> ThermalZoneSettings:
         """Return the enabled zone of a heat source."""
-        if source.kind != "heat_pump" or source.heat_pump is None:
+        if source.kind == "heat_pump" and source.heat_pump is None:
             raise ValueError(
-                f"Heat source {source.device_id} is of kind {source.kind!r}; only heat pump "
-                "sources with a performance map are planned as thermal devices."
+                f"Heat source {source.device_id} is a heat pump without a performance map; "
+                "only heat pumps with a performance map and electric heaters are planned."
             )
         if len(source.zone_ids) != 1:
             raise ValueError(
@@ -419,6 +477,125 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
                 logger.warning("Thermal calibration not saved: {}", exc)
         return store.model(zone.zone_id) or prior
 
+    async def _outside_history(
+        self, zone: ThermalZoneSettings, hours: int, until: datetime
+    ) -> list[MeasurementSample]:
+        """Return the temperature history around the zone: measured outdoor or the ambient.
+
+        With ``ambient_temperature_c`` and no outdoor measurement the constant ambient stands
+        for the whole history (one value every 5 minutes).
+        """
+        if (
+            zone.ambient_temperature_c is not None
+            and zone.outdoor_temperature_measurement_key is None
+        ):
+            start = until - to_duration(hours * 3600)
+            count = hours * 12 + 1
+            return [
+                MeasurementSample(
+                    date_time=start + to_duration(i * 300),
+                    key="ambient",
+                    value=float(zone.ambient_temperature_c),
+                )
+                for i in range(count)
+            ]
+        return measured_samples(
+            await self._history(
+                zone.outdoor_temperature_measurement_key,
+                f"outdoor temperature of zone {zone.zone_id}",
+                hours,
+                until,
+            ),
+            until,
+        )
+
+    def _surroundings(
+        self, zone: ThermalZoneSettings, model: ThermalBuildingRC2Parameters, outdoor: np.ndarray
+    ) -> Optional[np.ndarray]:
+        """Return the temperature the zone loses heat to per slot, None for the outdoor one.
+
+        A heat draw ``D`` [W] acts like a lower surrounding temperature:
+        ``T_around - D / UA`` with the heat loss coefficient ``UA`` of the room node.
+        """
+        if zone.ambient_temperature_c is None and zone.heat_draw_w is None:
+            return None
+        around = (
+            np.full(len(outdoor), float(zone.ambient_temperature_c))
+            if zone.ambient_temperature_c is not None
+            else np.asarray(outdoor, dtype=float).copy()
+        )
+        if zone.heat_draw_w is not None:
+            ua_w_per_k = model.room_loss_per_hour * 1000.0 / model.heat_gain_kelvin_per_kwh
+            timezone = self.config.general.timezone or "UTC"
+            for slot in range(len(around)):
+                hour = to_datetime(self.grid.slot_start(slot), in_timezone=timezone).hour
+                around[slot] -= zone.heat_draw_w[hour] / ua_w_per_k
+        return around
+
+    async def _with_periodic_minimum(
+        self, zone: ThermalZoneSettings, bands: list[ThermalComfortBand]
+    ) -> list[ThermalComfortBand]:
+        """Raise the comfort minimum of one slot to the periodic temperature when it is due."""
+        periodic = zone.periodic_minimum
+        if periodic is None:
+            return bands
+        grid = self.grid
+        now = grid.observation
+        lookback = int(math.ceil(periodic.interval_days * 24))
+        samples = measured_samples(
+            await self._history(
+                zone.room_temperature_measurement_key,
+                f"temperature of zone {zone.zone_id}",
+                lookback,
+                now,
+            ),
+            now,
+        )
+        threshold = periodic.temperature_c - periodic.reached_tolerance_c
+        reached = [
+            row.date_time.timestamp()
+            for row in samples
+            if row.value is not None and math.isfinite(row.value) and row.value >= threshold
+        ]
+        # Without a measured cycle within the interval the cycle is due now.
+        due = max(reached) + periodic.interval_days * 86400 if reached else now.timestamp()
+        timezone = self.config.general.timezone or "UTC"
+        starts = [
+            to_datetime(grid.slot_start(slot), in_timezone=timezone) for slot in range(len(bands))
+        ]
+        overdue = due <= now.timestamp()
+        earliest = now.timestamp() if overdue else due - 86400
+        latest = now.timestamp() + periodic.overdue_hours * 3600 if overdue else math.inf
+        target = next(
+            (
+                slot
+                for slot, start in enumerate(starts)
+                if start.hour == periodic.hour and earliest <= start.timestamp() <= latest
+            ),
+            None,
+        )
+        if target is None and overdue:
+            # No slot at the preferred hour within the overdue window: the last slot in it.
+            inside = [slot for slot, start in enumerate(starts) if start.timestamp() <= latest]
+            target = inside[-1] if inside else None
+        if target is None:
+            return bands
+        band = bands[target]
+        logger.info(
+            "Thermal zone {}: periodic minimum {} degC planned for {} (due {}).",
+            zone.zone_id,
+            periodic.temperature_c,
+            starts[target],
+            to_datetime(due, in_timezone=timezone),
+        )
+        raised = list(bands)
+        raised[target] = ThermalComfortBand(
+            min_temperature_c=max(band.min_temperature_c, periodic.temperature_c),
+            target_temperature_c=max(band.target_temperature_c, periodic.temperature_c),
+            max_temperature_c=max(band.max_temperature_c, periodic.temperature_c),
+        )
+        return raised
+
     async def _device(self, source: HeatSourceSettings) -> ThermalDeviceInfo:
         """Build the thermal device of one heat source."""
         grid = self.grid
@@ -469,15 +646,7 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
             ),
             observation,
         )
-        outside = measured_samples(
-            await self._history(
-                zone.outdoor_temperature_measurement_key,
-                f"outdoor temperature of zone {zone.zone_id}",
-                history_hours,
-                observation,
-            ),
-            observation,
-        )
+        outside = await self._outside_history(zone, history_hours, observation)
         power = measured_samples(
             await self._history(
                 source.electric_power_measurement_key,
@@ -545,11 +714,13 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
             ]
             # The occupied minimum is priced independently of the executor's operating band.
             comfort_shortfall_c = occupied.min_temperature_c
+        bands = await self._with_periodic_minimum(zone, bands)
         params = build_thermal_device(
             model,
             distribution,
             profile,
             outdoor_c=outdoor,
+            surroundings_c=self._surroundings(zone, model, outdoor),
             comfort_bands=bands,
             comfort_shortfall_c=comfort_shortfall_c,
             initial_temperature_c=initial,
