@@ -8,6 +8,7 @@ talks only to the EOS REST API. Build the image with the `mcp` extra
 (`docker build --build-arg EOS_EXTRAS=mcp .`) or install it with `uv sync --extra mcp`, and run
 it as an extra service with the same image:
 
+<!-- pyml disable line-length -->
 ```yaml
   eos-mcp:
     image: <eos image built with EOS_EXTRAS=mcp>
@@ -20,6 +21,9 @@ it as an extra service with the same image:
       EOS_MCP_ALLOWED_HOSTS: <host>:8505
       EOS_MCP_ALLOW_WRITE: "false"
     ports: ["8505:8505"]
+    healthcheck:                                 # the image's own check is for the EOS server
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8505/health', timeout=5)"]
+      interval: 60s
 ```
 
 <!-- pyml disable line-length -->
