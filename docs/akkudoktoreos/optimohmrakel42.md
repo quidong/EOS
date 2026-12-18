@@ -242,7 +242,9 @@ room and outdoor temperature and the delivered heat of the source (`thermal_powe
 of the last `days` once the last fit is older than `refit_hours`. A fit is admitted only if it
 passes the held-out check of the fitting and every rate stays within `max_change_factor` of the
 configured prior; otherwise the last admitted fit, else the prior, is used. Admitted fits are
-kept in `<data folder>/thermal_calibration.json`, never in the configuration.
+kept in `<data folder>/thermal_calibration.json`, never in the configuration. The fit uses the
+direct room model; a zone with an air or water distribution is not calibrated (its fit would
+count the delay of the distribution into the building).
 
 #### Defrost: `frost_physics`
 

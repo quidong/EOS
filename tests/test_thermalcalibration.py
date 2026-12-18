@@ -17,6 +17,7 @@ from akkudoktoreos.thermal.thermalcalibration import (
     ThermalCalibrationStore,
     fit_zone_model,
 )
+from akkudoktoreos.thermal.thermaldistribution import WaterDistributionSettings
 from akkudoktoreos.thermal.thermallearning import rc2_transition
 from akkudoktoreos.thermal.thermalmodels import ThermalBuildingRC2Parameters
 from akkudoktoreos.utils.datetimeutil import to_datetime, to_duration
@@ -170,3 +171,30 @@ async def test_a_failed_fit_keeps_the_prior_and_records_why(
     assert "thermal_power_measurement_key" in entry["last_failure"]
     # Without calibration settings the prior is used and nothing is stored.
     assert await resolver._calibrated_model(_source(), _zone(None), PRIOR) == PRIOR
+
+
+@pytest.mark.asyncio
+async def test_a_zone_with_a_distribution_is_not_calibrated(
+    config_eos: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config_eos.merge_settings_from_dict({"general": {"data_folder_path": str(tmp_path)}})
+    resolver, _ = _resolver(monkeypatch, {})
+    zone = _zone({}).model_copy(
+        update={
+            "distribution": WaterDistributionSettings.model_validate(
+                {
+                    "kind": "water",
+                    "emitter_type": "underfloor",
+                    "water_capacity_j_per_k": 6e5,
+                    "emitter_capacity_j_per_k": 2e7,
+                    "water_to_emitter_conductance_w_per_k": 1500.0,
+                    "emitter_to_room_conductance_w_per_k": 900.0,
+                    "water_temperature_bounds": {"min_temperature_c": 15, "max_temperature_c": 45},
+                    "emitter_temperature_bounds": {"min_temperature_c": 15, "max_temperature_c": 32},
+                }
+            )
+        }
+    )
+    assert await resolver._calibrated_model(_source(), zone, PRIOR) == PRIOR
+    entry = ThermalCalibrationStore(tmp_path / STORE_NAME).entry("haus")
+    assert "direct room model" in entry["last_failure"]

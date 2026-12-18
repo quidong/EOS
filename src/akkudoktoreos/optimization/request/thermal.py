@@ -382,6 +382,14 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
             error: Optional[float] = None
             reason: Optional[str] = None
             try:
+                if zone.distribution is not None and not isinstance(
+                    zone.distribution, DirectDistributionSettings
+                ):
+                    raise ValueError(
+                        "calibration fits the direct room model; with an air or water "
+                        "distribution configure model_parameters without the delay of the "
+                        "distribution"
+                    )
                 if source.thermal_power_measurement_key is None:
                     raise ValueError(
                         f"heat source {source.device_id} has no thermal_power_measurement_key"
