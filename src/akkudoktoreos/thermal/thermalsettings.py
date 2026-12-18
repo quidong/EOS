@@ -5,6 +5,7 @@ from typing import Any, Literal, Self
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from akkudoktoreos.config.configabc import ConfigScope, SettingsBaseModel
+from akkudoktoreos.thermal.thermalcalibration import ThermalCalibrationSettings
 from akkudoktoreos.thermal.thermaldistribution import ThermalDistributionSettings
 from akkudoktoreos.thermal.thermalmodels import (
     FiniteNumber,
@@ -80,6 +81,14 @@ class ThermalZoneSettings(SettingsBaseModel):
     model_parameters: ThermalBuildingRC2Parameters | ThermalRC2Parameters | None = Field(
         default=None,
         description="Optional calibrated model; otherwise estimate from native history.",
+    )
+    calibration: ThermalCalibrationSettings | None = Field(
+        default=None,
+        description=(
+            "Optional: refit model_parameters from the measured room and outdoor temperature "
+            "and the delivered heat of the source; model_parameters then is the prior. The "
+            "admitted fits are kept in the data folder, never in the configuration."
+        ),
     )
     outdoor_temperature_measurement_key: str | None = None
     state_history_hours: int = Field(default=48, ge=1, le=168, strict=True)

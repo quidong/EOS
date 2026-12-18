@@ -20,6 +20,7 @@ Whatever is missing is an error that names it; nothing is assumed.
 import math
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
@@ -42,6 +43,12 @@ from akkudoktoreos.optimization.solutionmodel import PlanningWarning
 from akkudoktoreos.prediction.presence import PresenceCommonSettings, PresenceEstimate
 from akkudoktoreos.prediction.weatherabc import WeatherDataRecord
 from akkudoktoreos.thermal.planninginput import build_thermal_device
+from akkudoktoreos.thermal.thermalcalibration import (
+    STORE_NAME,
+    ThermalCalibrationStore,
+    fit_zone_model,
+    record_attempt,
+)
 from akkudoktoreos.thermal.thermalcomfort import (
     DEFAULT_ABSENCE_MINIMUM_C,
     reported_absence_band,
@@ -346,6 +353,60 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
             max_temperature_c=max(configured.max_temperature_c, target),
         )
 
+    async def _calibrated_model(
+        self,
+        source: HeatSourceSettings,
+        zone: ThermalZoneSettings,
+        prior: ThermalBuildingRC2Parameters,
+    ) -> ThermalBuildingRC2Parameters:
+        """Return the building model to plan with: the last admitted fit, else the prior.
+
+        Refits when the last attempt is older than ``refit_hours``. A failure is logged and
+        never stops the planning.
+        """
+        settings = zone.calibration
+        if settings is None:
+            return prior
+        now = self.grid.observation
+        store = ThermalCalibrationStore(Path(self.config.general.data_folder_path) / STORE_NAME)
+        attempted = store.attempted_at(zone.zone_id)
+        due = attempted is None or (
+            now.timestamp() - attempted.timestamp() >= settings.refit_hours * 3600
+        )
+        if due:
+            model: Optional[ThermalBuildingRC2Parameters] = None
+            error: Optional[float] = None
+            reason: Optional[str] = None
+            try:
+                if source.thermal_power_measurement_key is None:
+                    raise ValueError(
+                        f"heat source {source.device_id} has no thermal_power_measurement_key"
+                    )
+                start = now - to_duration(settings.days * 86400)
+
+                async def samples(key: Optional[str], what: str) -> list[MeasurementSample]:
+                    return measured_samples(
+                        await self._history(key, what, settings.days * 24, now), now
+                    )
+
+                model, error = fit_zone_model(
+                    prior,
+                    await samples(zone.room_temperature_measurement_key, "room temperature"),
+                    await samples(zone.outdoor_temperature_measurement_key, "outdoor temperature"),
+                    await samples(source.thermal_power_measurement_key, "delivered heat"),
+                    start=start,
+                    end=now,
+                    settings=settings,
+                )
+            except (ValueError, ArithmeticError) as exc:
+                reason = str(exc)
+            record_attempt(store, zone.zone_id, now, model, error, reason)
+            try:
+                store.save()
+            except OSError as exc:
+                logger.warning("Thermal calibration not saved: {}", exc)
+        return store.model(zone.zone_id) or prior
+
     async def _device(self, source: HeatSourceSettings) -> ThermalDeviceInfo:
         """Build the thermal device of one heat source."""
         grid = self.grid
@@ -360,6 +421,7 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
                 "room_mass_exchange_per_hour, mass_capacity_ratio, heat_gain_kelvin_per_kwh); "
                 "learned parameters are not stored in the configuration."
             )
+        model = await self._calibrated_model(source, zone, model)
         occupied = zone.comfort
         if occupied is None:
             raise ValueError(f"Thermal zone {zone.zone_id!r} needs a comfort band (thermal.zones).")

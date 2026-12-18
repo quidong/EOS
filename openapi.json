@@ -8,7 +8,7 @@
       "name": "Apache 2.0",
       "url": "https://www.apache.org/licenses/LICENSE-2.0.html"
     },
-    "version": "v0.4.1.dev2612181610410468"
+    "version": "v0.4.1.dev2612181603974256"
   },
   "paths": {
     "/v1/measurement/battery-capacity/{battery_id}": {
@@ -19457,6 +19457,44 @@
         "title": "ThermalBuildingRC2Parameters",
         "description": "Source-independent room/mass dynamics with delivered thermal input.\n\nWith time in hours and delivered heat Q in kW:\ndTr/dt = loss*(To-Tr) + exchange*(Tm-Tr) + heat_gain*Q;\ndTm/dt = exchange/mass_capacity_ratio*(Tr-Tm).\n\n``heat_gain_kelvin_per_kwh`` is per thermal kWh, not per electrical kWh.\nHeat-pump COP and capacity belong to a separate source model. A fitted\neffective electrical gain cannot be reused here without identifying that\nthermal/electrical conversion; doing so would count efficiency twice."
       },
+      "ThermalCalibrationSettings": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "maximum": 60.0,
+            "minimum": 2.0,
+            "title": "Days",
+            "description": "Days of measurements used for a fit.",
+            "default": 14
+          },
+          "refit_hours": {
+            "type": "number",
+            "maximum": 336.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Refit Hours",
+            "description": "A new fit is computed when the last one is older than this [h].",
+            "default": 24.0
+          },
+          "sample_max_age_seconds": {
+            "type": "integer",
+            "maximum": 7200.0,
+            "minimum": 60.0,
+            "title": "Sample Max Age Seconds",
+            "description": "A measurement holds its value on the fitting grid for at most this long [s]; older values count as missing.",
+            "default": 900
+          },
+          "max_change_factor": {
+            "type": "number",
+            "exclusiveMinimum": 1.0,
+            "title": "Max Change Factor",
+            "description": "A fitted rate that differs from the prior by more than this factor (either direction) is not admitted; the model stays as it was.",
+            "default": 3.0
+          }
+        },
+        "type": "object",
+        "title": "ThermalCalibrationSettings",
+        "description": "Refit the building model of a zone from its measurements."
+      },
       "ThermalComfortBand": {
         "properties": {
           "min_temperature_c": {
@@ -19964,6 +20002,17 @@
             ],
             "title": "Model Parameters",
             "description": "Optional calibrated model; otherwise estimate from native history."
+          },
+          "calibration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThermalCalibrationSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional: refit model_parameters from the measured room and outdoor temperature and the delivered heat of the source; model_parameters then is the prior. The admitted fits are kept in the data folder, never in the configuration."
           },
           "outdoor_temperature_measurement_key": {
             "anyOf": [
