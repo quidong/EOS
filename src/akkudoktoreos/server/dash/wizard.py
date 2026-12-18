@@ -792,11 +792,10 @@ step.
         intro="""
 Skip this step if you do not use Home Assistant.
 
-**EOS must run as a Home Assistant add-on.** The Home Assistant adapter talks to Home
-Assistant through the API of the add-on system, with the access Home Assistant grants the
-add-on. There is no setting for an address or a token. If EOS runs somewhere else, remove
-`HomeAssistant` from `adapter.provider` and let Home Assistant send the measurements with
-`PUT /v1/measurement/value`, e.g. with a `rest_command`.
+As a Home Assistant add-on EOS talks to Home Assistant through the API of the add-on system;
+leave `base_url` and `token` empty. If EOS runs somewhere else (e.g. its own container), set
+`base_url` to the address of Home Assistant and `token` to a long-lived access token (better
+in the environment variable `EOS_ADAPTER__HOMEASSISTANT__TOKEN`).
 
 Select `HomeAssistant` in `adapter.provider` (step **Measurements**). Before each energy
 management run EOS then **reads** from Home Assistant:
@@ -808,6 +807,9 @@ management run EOS then **reads** from Home Assistant:
   `grid_export_emr_entity_ids` - optional energy meter readings in **kWh** that only count
   up (`state_class: total_increasing`), not power sensors in W. EOS uses the entity IDs as
   measurement keys and adds them to `measurement.*_emr_keys` on its own.
+- `device_measurement_history_keys` - optional: keys of `device_measurement_entity_ids`
+  whose full history since the last run is read instead of only the current state, e.g. the
+  power of an appliance whose load profile EOS learns.
 - `config_entity_ids` - optional: configuration values taken from entities, e.g. a battery
   capacity an integration reports. The key is the path of the setting with `/`, and devices
   are addressed by their `device_id`:
@@ -938,7 +940,10 @@ This is only the basis of a control: also decide what your inverter shall do whe
 send new instructions, e.g. because it is stopped.
 """,
         config_names=(
+            "adapter.homeassistant.base_url",
+            "adapter.homeassistant.token",
             "adapter.homeassistant.device_measurement_entity_ids",
+            "adapter.homeassistant.device_measurement_history_keys",
             "adapter.homeassistant.load_emr_entity_ids",
             "adapter.homeassistant.pv_production_emr_entity_ids",
             "adapter.homeassistant.grid_import_emr_entity_ids",

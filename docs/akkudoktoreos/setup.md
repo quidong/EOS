@@ -94,10 +94,10 @@ system, the **PV system** step explains how to provide a forecast of zeros.
   without a warning does not prove that the state of charge arrives: the **Home Assistant** step
   only checks that an entity is mapped, not that it delivers a value. Look at the **Plan** page or
   the EOS log to see whether EOS plans with the real state of charge.
-- **The Home Assistant adapter needs the add-on.** It reaches Home Assistant only when EOS runs as
-  a Home Assistant add-on; there is no setting for an address or a token. If EOS runs elsewhere,
-  let Home Assistant send the measurements with `PUT /v1/measurement/value`, e.g. with a
-  `rest_command`.
+- **Outside the add-on the Home Assistant adapter needs an address and a token.** As a Home
+  Assistant add-on EOS reaches Home Assistant on its own. If EOS runs elsewhere, set
+  `adapter.homeassistant.base_url` and a long-lived access token in `adapter.homeassistant.token`
+  (or `EOS_ADAPTER__HOMEASSISTANT__TOKEN`).
 - **EOS does not switch your devices.** With the Home Assistant adapter EOS writes its instruction
   for a device to the entity `sensor.eos_<device_id>`. An automation in Home Assistant has to act
   on it.
