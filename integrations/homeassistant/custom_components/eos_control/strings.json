@@ -72,6 +72,7 @@
           "holiday_dhw_lead_hours": "Restore hot water setpoints ahead of a charge",
           "heating_season_states": "States meaning heating (comma separated)",
           "settle_seconds": "Accept a changed decision after",
+          "mode_hold_min": "Hold a plan-driven SG change at least",
           "send_measurements": "Send measurements to EOS",
           "measurement_interval_min": "Send measurements every",
           "plan_entities": "Plan columns as entities (sensor.eos_…)",

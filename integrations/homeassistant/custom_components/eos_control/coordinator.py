@@ -51,6 +51,7 @@ from .const import (
     CONF_MEASUREMENTS,
     CONF_MIN_VALID_ROOMS,
     CONF_MIRROR_URL,
+    CONF_MODE_HOLD,
     CONF_NAME,
     CONF_PLAN_ENTITIES,
     CONF_PLAN_MAX_AGE,
@@ -193,7 +194,10 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
         )
         self.learning = ComfortLearning()
         self.memory = PlanMemory()
-        self.settle = Settle(seconds=float(self.option(CONF_SETTLE)))
+        self.settle = Settle(
+            seconds=float(self.option(CONF_SETTLE)),
+            mode_hold_seconds=float(self.option(CONF_MODE_HOLD)) * 60.0,
+        )
         self._settle_unsub: Optional[Callable[[], None]] = None
         self._last_plan: Optional[Plan] = None
         self._last_solution: Optional[dict[str, Any]] = None

@@ -72,6 +72,7 @@
           "holiday_dhw_lead_hours": "WW-Sollwerte vor einer Ladung zurückstellen",
           "heating_season_states": "Zustände für Heizen (kommagetrennt)",
           "settle_seconds": "Neue Entscheidung erst übernehmen nach",
+          "mode_hold_min": "SG-Wechsel nach Plan frühestens wieder nach",
           "send_measurements": "Messwerte an EOS senden",
           "measurement_interval_min": "Messwerte senden alle",
           "plan_entities": "Plan-Spalten als Entitäten (sensor.eos_…)",

@@ -50,6 +50,7 @@ CONF_HOLIDAY_FLOOR = "holiday_floor_c"
 CONF_HOLIDAY_RESTART = "holiday_restart_hours"
 CONF_HOLIDAY_DHW_LEAD = "holiday_dhw_lead_hours"
 CONF_SETTLE = "settle_seconds"
+CONF_MODE_HOLD = "mode_hold_min"
 CONF_SEND_MEASUREMENTS = "send_measurements"
 CONF_MEASUREMENT_INTERVAL = "measurement_interval_min"
 CONF_PLAN_ENTITIES = "plan_entities"
@@ -94,6 +95,7 @@ DEFAULTS = {
     CONF_HOLIDAY_RESTART: 1.0,
     CONF_HOLIDAY_DHW_LEAD: 3.0,
     CONF_SETTLE: 10,
+    CONF_MODE_HOLD: 30,
     CONF_SEND_MEASUREMENTS: True,
     CONF_MEASUREMENT_INTERVAL: 5,
     CONF_PLAN_ENTITIES: True,

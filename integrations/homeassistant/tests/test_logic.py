@@ -503,3 +503,60 @@ def test_upstream_plan_is_parsed_with_derived_modes_and_the_rod():
 def test_a_plan_without_the_device_is_still_an_error():
     with pytest.raises(ValueError, match="no heat pump"):
         logic.parse_plan(upstream_solution([0.0], [21.0]), "other")
+
+
+# ----------------------------------------------------------------------
+# Mode hold: a plan-driven SG change waits for the hold time
+# ----------------------------------------------------------------------
+
+
+def _plan_decision(sg, reason=None):
+    decision = _decision(sg, reason=reason or f"PLAN -> SG {sg}")
+    decision.plan_driven = True
+    return decision
+
+
+def test_mode_hold_keeps_a_plan_driven_change_for_the_hold_time():
+    settle = logic.Settle(seconds=0, mode_hold_seconds=1800)
+    settle.apply(_plan_decision(2, "NORMAL -> SG 2"), NOW)
+    # the first change after a start is not held
+    first, wait = settle.apply(_plan_decision(3, "PREHEAT -> SG 3"), NOW + timedelta(minutes=1))
+    assert first.sg_target == 3 and wait is None
+    # a replan flips back 10 min later: held
+    held, wait = settle.apply(_plan_decision(2, "NORMAL -> SG 2"), NOW + timedelta(minutes=11))
+    assert held.sg_target == 3 and held.reason == "PREHEAT -> SG 3"
+    assert held.pending == "NORMAL -> SG 2 (mode hold, in 20 min)"
+    assert wait == pytest.approx(1200)
+    # the plan agrees again: nothing pending, the hold is not restarted
+    same, wait = settle.apply(_plan_decision(3, "PREHEAT -> SG 3"), NOW + timedelta(minutes=15))
+    assert same.sg_target == 3 and same.pending is None and wait is None
+    # after the hold time the change goes through
+    later, wait = settle.apply(_plan_decision(2, "NORMAL -> SG 2"), NOW + timedelta(minutes=31))
+    assert later.sg_target == 2 and later.pending is None and wait is None
+
+
+def test_mode_hold_does_not_hold_fallbacks_and_safety_rules():
+    settle = logic.Settle(seconds=0, mode_hold_seconds=1800)
+    settle.apply(_plan_decision(2), NOW)
+    settle.apply(_plan_decision(3), NOW + timedelta(minutes=1))
+    # plan too old: NORMAL at once
+    fallback, wait = settle.apply(
+        _decision(2, reason="NORMAL: EOS plan 50 min old"), NOW + timedelta(minutes=2)
+    )
+    assert fallback.sg_target == 2 and wait is None
+    # back from a fallback to the plan: not held either
+    back, wait = settle.apply(_plan_decision(1), NOW + timedelta(minutes=3))
+    assert back.sg_target == 1 and wait is None
+
+
+def test_mode_hold_zero_accepts_every_plan_change():
+    settle = logic.Settle(seconds=0, mode_hold_seconds=0)
+    settle.apply(_plan_decision(2), NOW)
+    settle.apply(_plan_decision(3), NOW + timedelta(minutes=1))
+    flipped, wait = settle.apply(_plan_decision(2), NOW + timedelta(minutes=2))
+    assert flipped.sg_target == 2 and wait is None
+
+
+def test_decide_marks_plan_driven_targets():
+    assert run([logic.PREHEAT] * 4, rooms(21.0)).plan_driven
+    assert not run([logic.PREHEAT] * 4, rooms(21.0), generated=NOW - timedelta(hours=2)).plan_driven

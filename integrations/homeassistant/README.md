@@ -88,6 +88,10 @@ EOS then keeps a level for the hold time after each change itself; a return to N
   restore) is accepted only after it stayed the same for this time; until then the previous one
   stays in force and the new one is shown as `pending`. The integration re-evaluates by itself
   when the time is up.
+- Mode hold (default 30 min, 0 = off): after the SG target changed because of the plan, the next
+  plan-driven change waits until the hold time is up (shown as `pending`, "mode hold"). EOS replans
+  every few minutes and a slot near a mode boundary (NORMAL / PREHEAT) can flip with each run.
+  Fallbacks and safety rules (no fresh plan, not heating, reduction blocked) are never held.
 - A fresh plan is executed as planned: EOS receives the room margins, humidity and lock and plans
   with them. A room below its lower limit or above the upper limit while the plan runs is only
   reported (reason "note: …", attribute `cold_rooms`). Only too few room values and the manual

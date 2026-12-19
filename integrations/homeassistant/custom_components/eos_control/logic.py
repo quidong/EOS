@@ -316,8 +316,10 @@ class Decision:
     humidity_warning: bool = False
     valid_rooms: int = 0
     pending: Optional[str] = None
-    zones: dict[str, ZoneFigures] = field(default_factory=dict)
     """A changed decision that is not accepted yet (see :class:`Settle`)."""
+    zones: dict[str, ZoneFigures] = field(default_factory=dict)
+    plan_driven: bool = False
+    """The SG target follows the mode of a fresh plan (no fallback or safety rule)."""
 
     def outputs(self) -> tuple[int, bool, bool, bool]:
         """What is switched: SG target, standby, hot water charge, setpoint restore."""
@@ -355,24 +357,61 @@ class Settle:
     Until the change is accepted the previous outputs (and their reasons) stay in
     force and the new result is shown as ``pending``. The first decision after a
     start is accepted at once; ``seconds`` = 0 accepts every change at once.
+
+    ``mode_hold_seconds`` keeps an SG target that follows the plan for at least that
+    long before the next plan-driven change: EOS replans every few minutes and a slot
+    near a mode boundary (NORMAL / PREHEAT) can flip with each run. A change caused by
+    a fallback or safety rule (no fresh plan, not heating, reduction blocked) is not
+    held; neither is the first change after a start.
     """
 
     seconds: float = 10.0
+    mode_hold_seconds: float = 0.0
     accepted: Optional[Decision] = None
     pending: Optional[tuple[int, bool, bool, bool]] = None
     since: Optional[datetime] = None
+    sg_since: Optional[datetime] = None
+    """When the accepted SG target last changed (None until the first change)."""
 
     def apply(self, decision: Decision, now: datetime) -> tuple[Decision, Optional[float]]:
         """Decision to publish and the seconds until the pending change can be accepted."""
+        decision, hold_wait = self._mode_hold(decision, now)
+        published, wait = self._settle(decision, now)
+        waits = [w for w in (wait, hold_wait) if w is not None]
+        return published, (min(waits) if waits else None)
+
+    def _mode_hold(self, decision: Decision, now: datetime) -> tuple[Decision, Optional[float]]:
+        accepted = self.accepted
+        if (
+            accepted is None
+            or self.mode_hold_seconds <= 0
+            or self.sg_since is None
+            or not (decision.plan_driven and accepted.plan_driven)
+            or decision.sg_target == accepted.sg_target
+        ):
+            return decision, None
+        held_for = (now - self.sg_since).total_seconds()
+        if held_for >= self.mode_hold_seconds:
+            return decision, None
+        remaining = self.mode_hold_seconds - held_for
+        held = replace(
+            decision,
+            sg_target=accepted.sg_target,
+            reason=accepted.reason,
+            pending=f"{decision.reason} (mode hold, in {remaining / 60:.0f} min)",
+        )
+        return held, remaining
+
+    def _settle(self, decision: Decision, now: datetime) -> tuple[Decision, Optional[float]]:
         accepted = self.accepted
         outputs = decision.outputs()
         if accepted is None or self.seconds <= 0 or outputs == accepted.outputs():
-            return self._accept(decision), None
+            return self._accept(decision, now), None
         if self.pending != outputs or self.since is None:
             self.pending, self.since = outputs, now
         waited = (now - self.since).total_seconds()
         if waited >= self.seconds:
-            return self._accept(decision), None
+            return self._accept(decision, now), None
         remaining = self.seconds - waited
         held = replace(
             decision,
@@ -386,7 +425,9 @@ class Settle:
         )
         return held, remaining
 
-    def _accept(self, decision: Decision) -> Decision:
+    def _accept(self, decision: Decision, now: datetime) -> Decision:
+        if self.accepted is not None and decision.sg_target != self.accepted.sg_target:
+            self.sg_since = now
         self.accepted = decision
         self.pending = self.since = None
         return decision
@@ -439,6 +480,7 @@ def decide(data: ControlInput, settings: Settings) -> Decision:
             sg = settings.sg_by_mode.get(mode, 2)
         decision.sg_target = sg
         decision.reason = f"{MODE_NAMES.get(mode, mode)} -> SG {sg}"
+        decision.plan_driven = True
         # EOS plans with the room limits, humidity and margins it receives: a fresh
         # plan is executed as it is. Only a manual reduction lock and missing room
         # data (no basis for the plan) still keep NORMAL; rooms outside their limits
@@ -448,6 +490,7 @@ def decide(data: ControlInput, settings: Settings) -> Decision:
             if blocked:
                 decision.sg_target = 2
                 decision.reason = f"NORMAL instead of {MODE_NAMES.get(mode, mode)}: {blocked}"
+                decision.plan_driven = False
         notes = _plan_notes(data, settings, decision, sg)
         if notes:
             decision.reason += f" (note: {notes})"

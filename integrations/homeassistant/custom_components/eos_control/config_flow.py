@@ -50,6 +50,7 @@ from .const import (
     CONF_MEASUREMENTS,
     CONF_MIN_VALID_ROOMS,
     CONF_MIRROR_URL,
+    CONF_MODE_HOLD,
     CONF_NAME,
     CONF_PLAN_ENTITIES,
     CONF_PLAN_MAX_AGE,
@@ -375,6 +376,7 @@ RULE_KEYS = (
     CONF_HOLIDAY_RESTART,
     CONF_HOLIDAY_DHW_LEAD,
     CONF_SETTLE,
+    CONF_MODE_HOLD,
     CONF_HEATING_SEASON_STATES,
     CONF_SEND_MEASUREMENTS,
     CONF_MEASUREMENT_INTERVAL,
@@ -500,6 +502,9 @@ class EosControlOptionsFlow(OptionsFlow):
                     CONF_HOLIDAY_DHW_LEAD, default=options[CONF_HOLIDAY_DHW_LEAD]
                 ): _number(0, 12, 0.5, "h"),
                 vol.Required(CONF_SETTLE, default=options[CONF_SETTLE]): _number(0, 300, 1, "s"),
+                vol.Required(CONF_MODE_HOLD, default=options[CONF_MODE_HOLD]): _number(
+                    0, 180, 5, "min"
+                ),
                 vol.Required(
                     CONF_HEATING_SEASON_STATES, default=options[CONF_HEATING_SEASON_STATES]
                 ): str,
