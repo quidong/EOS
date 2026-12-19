@@ -18,6 +18,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .appliance_runs import ApplianceRuns
 from .charts import Charts, PlanMemory, build_charts, parse_time
 from .const import (
     CONF_ACTUAL_EXPORT,
@@ -49,6 +50,7 @@ from .const import (
     CONF_MEASUREMENT_INTERVAL,
     CONF_MEASUREMENTS,
     CONF_MIN_VALID_ROOMS,
+    CONF_MIRROR_URL,
     CONF_NAME,
     CONF_PLAN_ENTITIES,
     CONF_PLAN_MAX_AGE,
@@ -79,6 +81,7 @@ from .const import (
     SUBENTRY_ROOM,
 )
 from .devices import (
+    KIND_APPLIANCE,
     KIND_HEAT_PUMP,
     DeviceState,
     EosDevice,
@@ -199,6 +202,8 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
         self.eos_devices: list[EosDevice] = []
         self._devices_at: Optional[datetime] = None
         self.manual = ManualState()
+        self.appliance_runs = ApplianceRuns()
+        self._mirror_error: Optional[str] = None
         self.last_input: Optional[ControlInput] = None
         self._measured_at: Optional[datetime] = None
         self._eos_ok_at: Optional[datetime] = None
@@ -252,6 +257,7 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
             self.memory = PlanMemory.from_list(stored.get("plan_memory"))
             self.memory.generated_at = parse_time(stored.get("plan_generated_at"))
             self.manual = ManualState.from_dict(stored.get("manual"))
+            self.appliance_runs = ApplianceRuns.from_dict(stored.get("appliance_runs"))
             self._stats_until = parse_time(stored.get("statistics_until"))
             self.forecast_memory = LeadMemory.from_list(
                 stored.get("forecast_memory"), float(self.option(CONF_FORECAST_LEAD))
@@ -382,6 +388,7 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
                 self.memory.generated_at.isoformat() if self.memory.generated_at else None
             ),
             "manual": self.manual.as_dict(),
+            "appliance_runs": self.appliance_runs.as_dict(),
             "statistics_until": self._stats_until.isoformat() if self._stats_until else None,
             "forecast_memory": self.forecast_memory.as_list(),
             "price_memory": self.price_memory.as_list(),
@@ -449,7 +456,60 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
             )
             values.update(zone_values(heat_pump, decision.zones))
         values.update(self.manual.run_measurements())
+        for device_id in self.appliance_ids():
+            values.update(self.appliance_runs.values(device_id, values, now))
         return values
+
+    def appliance_ids(self) -> list[str]:
+        """EOS ids of the home appliances: those of EOS and those added to the entry."""
+        ids = {d.device_id for d in self.eos_devices if d.kind == KIND_APPLIANCE}
+        ids |= {str(s.data[CONF_EOS_DEVICE]) for s in self.device_subentries(KIND_APPLIANCE)}
+        return sorted(ids)
+
+    async def _send_deadlines(self, values: Mapping[str, Optional[float]]) -> None:
+        """Deadlines of requested runs into the EOS configuration (upstream EOS)."""
+        session = async_get_clientsession(self.hass)
+        for device_id in self.appliance_ids():
+            change, deadline = self.appliance_runs.deadline_change(device_id, values)
+            if not change:
+                continue
+            url = (
+                f"{self.entry.data[CONF_URL]}/v1/config/devices/home_appliances/"
+                f"{device_id}/deadline_datetime"
+            )
+            try:
+                async with session.put(
+                    url, json=deadline, timeout=aiohttp.ClientTimeout(total=20)
+                ) as resp:
+                    if resp.status >= 300:
+                        _LOGGER.debug(
+                            "EOS Control: deadline of %s: HTTP %s", device_id, resp.status
+                        )
+                        continue
+            except (aiohttp.ClientError, TimeoutError) as exc:
+                _LOGGER.debug("EOS Control: deadline of %s: %s", device_id, exc)
+                continue
+            self.appliance_runs.deadline_sent(device_id, deadline)
+
+    async def _send_mirror(self, body: dict[str, Any]) -> None:
+        """The same measurements to a second EOS (e.g. the previous EOS in shadow mode)."""
+        mirror = str(self.option(CONF_MIRROR_URL) or "").rstrip("/")
+        if not mirror:
+            self._mirror_error = None
+            return
+        session = async_get_clientsession(self.hass)
+        error: Optional[str] = None
+        try:
+            async with session.put(
+                f"{mirror}{MEASUREMENT_PATH}", json=body, timeout=aiohttp.ClientTimeout(total=20)
+            ) as resp:
+                if resp.status >= 300:
+                    error = f"EOS HTTP {resp.status}"
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            error = f"EOS unreachable: {type(exc).__name__}"
+        if error is not None and self._mirror_error is None:
+            _LOGGER.warning("EOS Control: measurements to %s failed: %s", mirror, error)
+        self._mirror_error = error
 
     async def _send_measurements(
         self, now: datetime, data: ControlInput, decision: Decision
@@ -460,9 +520,11 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
         if self._measured_at is not None and now - self._measured_at < interval:
             return
         self._measured_at = now
-        body = payload(self.measurement_values(now, data, decision), now)
+        values = self.measurement_values(now, data, decision)
+        body = payload(values, now)
         if body is None:
             return
+        await self._send_mirror(body)
         session = async_get_clientsession(self.hass)
         try:
             async with session.put(
@@ -478,9 +540,10 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
             return
         self._push_ok_at = now
         self._push_error = None
+        await self._send_deadlines(values)
+        self._store.async_delay_save(self._stored, 30)
         if self.manual.ended_runs:
             self.manual.sent()
-            self._store.async_delay_save(self._stored, 30)
 
     # ------------------------------------------------------------------
     # Long-term statistics of the plan

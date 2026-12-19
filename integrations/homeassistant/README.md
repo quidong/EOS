@@ -218,6 +218,24 @@ stored, restored after a restart), so a chart shows plan and actual side by side
 and keeps showing the rest of the last plan while EOS is unreachable. The series attributes are not
 written to the recorder.
 
+## Home appliance runs with upstream EOS
+
+The earlier fork planned an appliance only on request (`<id>-requested`, `<id>-deadline`,
+`<id>-duration`, mapped in the device subentry or set with `eos_control.request_run`). Upstream
+EOS plans `num_cycles` runs in the horizon instead. EOS Control translates the request for every
+home appliance of EOS:
+
+| Request | Sent to upstream EOS |
+| --- | --- |
+| no run requested | measurement `<id>.cycles_completed` = 1 (nothing to plan) |
+| run requested | `<id>.cycles_completed` = 0, `devices.home_appliances.<id>.deadline_datetime` = deadline |
+| power reaches 20 W | `<id>.run_started_at` = start of the run |
+| 10 min below 20 W | run done: `<id>.cycles_completed` = 1, deadline cleared |
+
+`<id>-power` and `<id>-program` are sent as `<id>.power` and `<id>.program` too, for learning the
+load profile per program. The request keys of the earlier fork are still sent. `mirror_url`
+(rules) sends the same measurements to a second EOS, e.g. the previous one in shadow mode.
+
 ## History
 
 The earlier fork wrote every run into a TimescaleDB. Upstream EOS keeps nothing long-term, and Home

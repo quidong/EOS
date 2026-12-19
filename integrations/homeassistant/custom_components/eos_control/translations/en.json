@@ -78,7 +78,8 @@
           "room_target_c": "Room target (upstream EOS: modes from the planned heat)",
           "rod_device_id": "Heating rod source in EOS (upstream EOS, empty = none)",
           "history_days": "History: days for the key figures",
-          "forecast_lead_hours": "History: forecast lead time (h)"
+          "forecast_lead_hours": "History: forecast lead time (h)",
+          "mirror_url": "Mirror the measurements to this EOS too (URL, e.g. the previous EOS in shadow mode)"
         }
       },
       "measurements": {

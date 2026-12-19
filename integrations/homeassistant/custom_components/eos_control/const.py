@@ -55,6 +55,7 @@ CONF_MEASUREMENT_INTERVAL = "measurement_interval_min"
 CONF_PLAN_ENTITIES = "plan_entities"
 CONF_MEASUREMENTS = "measurements"
 CONF_HISTORY_DAYS = "history_days"
+CONF_MIRROR_URL = "mirror_url"
 CONF_FORECAST_LEAD = "forecast_lead_hours"
 
 # Device subentry (battery, electric vehicle, home appliance from EOS)
@@ -97,6 +98,7 @@ DEFAULTS = {
     CONF_MEASUREMENT_INTERVAL: 5,
     CONF_PLAN_ENTITIES: True,
     CONF_HISTORY_DAYS: 30,
+    CONF_MIRROR_URL: "",
     CONF_FORECAST_LEAD: 6,
     CONF_LOWER: 19.5,
     CONF_UPPER: 23.5,

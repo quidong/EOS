@@ -49,6 +49,7 @@ from .const import (
     CONF_MEASUREMENT_INTERVAL,
     CONF_MEASUREMENTS,
     CONF_MIN_VALID_ROOMS,
+    CONF_MIRROR_URL,
     CONF_NAME,
     CONF_PLAN_ENTITIES,
     CONF_PLAN_MAX_AGE,
@@ -380,6 +381,7 @@ RULE_KEYS = (
     CONF_PLAN_ENTITIES,
     CONF_HISTORY_DAYS,
     CONF_FORECAST_LEAD,
+    CONF_MIRROR_URL,
 )
 
 
@@ -512,6 +514,7 @@ class EosControlOptionsFlow(OptionsFlow):
                 vol.Required(CONF_FORECAST_LEAD, default=options[CONF_FORECAST_LEAD]): _number(
                     0, 24, 1, "h"
                 ),
+                vol.Optional(CONF_MIRROR_URL, default=options[CONF_MIRROR_URL]): str,
             }
         )
         return self.async_show_form(step_id="rules", data_schema=schema)

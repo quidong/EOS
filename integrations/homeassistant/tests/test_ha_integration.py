@@ -1468,6 +1468,8 @@ async def test_forecast_and_price_statistics(
 async def test_actions(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker):
     set_rooms(hass)
     devices = {**HP_DEVICES, "home_appliances": {"washer": {"device_id": "washer"}}}
+    deadline_url = f"{URL}/v1/config/devices/home_appliances/washer/deadline_datetime"
+    aioclient_mock.put(deadline_url, json={})
     entry = await setup(hass, aioclient_mock, solution(0), rooms=ROOMS, devices=devices)
     coordinator = entry.runtime_data
     await hass.services.async_call(
@@ -1508,8 +1510,12 @@ async def test_actions(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker)
     body = _puts(aioclient_mock)[-1]
     assert body["washer-requested"] == [1.0] and body["washer-duration"] == [1.5]
     assert body["washer-deadline"][0] == pytest.approx(finish.timestamp(), abs=1)
+    assert body["washer.cycles_completed"] == [0.0]
+    deadlines = [c[2] for c in aioclient_mock.mock_calls if c[0] == "PUT" and str(c[1]) == deadline_url]
+    assert dt_util.parse_datetime(deadlines[-1]).timestamp() == pytest.approx(finish.timestamp(), abs=1)
     await hass.services.async_call(DOMAIN, "cancel_run", {"device": "washer"}, blocking=True)
     assert _puts(aioclient_mock)[-1]["washer-requested"] == [0.0]
+    assert _puts(aioclient_mock)[-1]["washer.cycles_completed"] == [1.0]
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             DOMAIN, "request_run", {"device": "oven", "finish_by": finish}, blocking=True
@@ -1521,6 +1527,58 @@ async def test_actions(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.runtime_data.manual.lock_until is not None
+
+
+async def test_appliance_requests_in_the_terms_of_upstream_eos(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+):
+    """A mapped run request becomes cycles completed, run start and the deadline."""
+    set_rooms(hass)
+    deadline = dt_util.now() + timedelta(hours=5)
+    hass.states.async_set("binary_sensor.washer_order", "on")
+    hass.states.async_set("sensor.washer_deadline", str(deadline.timestamp()))
+    hass.states.async_set("sensor.washer_power", "1.5")
+    washer = ConfigSubentryData(
+        data={
+            "eos_device_id": "washer",
+            "kind": "home_appliance",
+            "measurements": {
+                "washer-requested": "binary_sensor.washer_order",
+                "washer-deadline": "sensor.washer_deadline",
+                "washer-power": "sensor.washer_power",
+            },
+        },
+        subentry_type="device",
+        title="washer",
+        unique_id="washer",
+    )
+    deadline_url = f"{URL}/v1/config/devices/home_appliances/washer/deadline_datetime"
+    mirror = "http://shadow:8503"
+    aioclient_mock.put(deadline_url, json={})
+    aioclient_mock.put(f"{mirror}/v1/measurement/data", status=204)
+    devices = {**HP_DEVICES, "home_appliances": {"washer": {"device_id": "washer"}}}
+    await setup(
+        hass,
+        aioclient_mock,
+        solution(0),
+        options={"mirror_url": mirror},
+        rooms=[washer, *ROOMS],
+        devices=devices,
+    )
+    body = _puts(aioclient_mock)[-1]
+    assert body["washer.cycles_completed"] == [0.0]
+    assert body["washer.run_started_at"] == [0.0]
+    assert body["washer.power"] == [1.5]
+    assert body["washer-requested"] == [1.0]  # the keys of the earlier fork stay
+    config_puts = [c for c in aioclient_mock.mock_calls if c[0] == "PUT" and str(c[1]) == deadline_url]
+    assert len(config_puts) == 1
+    sent = dt_util.parse_datetime(config_puts[0][2])
+    assert sent is not None and abs(sent.timestamp() - deadline.timestamp()) < 1
+    mirrored = [
+        c for c in aioclient_mock.mock_calls
+        if c[0] == "PUT" and str(c[1]) == f"{mirror}/v1/measurement/data"
+    ]
+    assert mirrored and mirrored[-1][2] == body
 
 
 async def test_plan_calendar(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker):

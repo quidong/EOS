@@ -78,7 +78,8 @@
           "room_target_c": "Raumziel (Upstream-EOS: Modus aus der geplanten Wärme)",
           "rod_device_id": "Heizstab-Quelle in EOS (Upstream-EOS, leer = keiner)",
           "history_days": "Historie: Tage für die Kennzahlen",
-          "forecast_lead_hours": "Historie: Vorlaufzeit der Prognose (h)"
+          "forecast_lead_hours": "Historie: Vorlaufzeit der Prognose (h)",
+          "mirror_url": "Messwerte zusätzlich an diese EOS senden (URL, z. B. die bisherige EOS im Schattenbetrieb)"
         }
       },
       "measurements": {
