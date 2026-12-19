@@ -158,6 +158,36 @@ def at_shared_comfort_price(devices: list[ThermalDeviceInfo]) -> list[ThermalDev
     return result
 
 
+_START_LOSS_HINTED: set[str] = set()
+
+
+def hint_missing_start_loss(device_id: str, heat_pump: HeatPumpConfiguration) -> bool:
+    """Log once per heat pump that its starts cost nothing in the plan.
+
+    Without ``electrical.startup_energy_wh`` or ``electrical.startup_warmup_seconds`` a start
+    is free for the optimizer, which may then switch the heat pump on and off from slot to
+    slot (short cycling).
+
+    Args:
+        device_id: Device id of the heat source.
+        heat_pump: Heat pump configuration of the heat source.
+
+    Returns:
+        True if the hint was logged now, False if the heat pump prices its starts or was
+        already named.
+    """
+    electrical = heat_pump.electrical
+    if (electrical is not None and electrical.startup_modelled) or device_id in _START_LOSS_HINTED:
+        return False
+    _START_LOSS_HINTED.add(device_id)
+    logger.info(
+        f"Heat pump {device_id}: starts cost nothing in the plan, which may switch it on and "
+        "off from slot to slot. Set heat_pump.electrical.startup_warmup_seconds (or "
+        "startup_energy_wh) to price a start."
+    )
+    return True
+
+
 class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
     """Resolve the thermal devices of one planning from configuration, measurements, forecasts."""
 
@@ -276,6 +306,7 @@ class ThermalResolver(ConfigMixin, MeasurementMixin, PredictionMixin):
         """Return the heat pump of a source, which the settings guarantee for its kind."""
         if source.heat_pump is None:
             raise ValueError(f"Heat source {source.device_id} has no heat pump configuration.")
+        hint_missing_start_loss(source.device_id, source.heat_pump)
         return source.heat_pump
 
     def _zone(self, source: HeatSourceSettings) -> ThermalZoneSettings:

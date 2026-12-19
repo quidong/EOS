@@ -214,7 +214,22 @@ next times the energy of one start. Example: a heat pump that modulates between 
 the whole slot at 1 kW already. From a standstill, 1 kW and 4 kW both cost one full start, 0.5 kW
 costs half of one, and modulating up from 1 kW to 4 kW costs none. Without a minimum heat in the
 profile any heat counts as running the whole slot. The start energy counts against the limit on top
-of the slot's own electricity, in the planning and in the check of the plan alike. A heat source
+of the slot's own electricity, in the planning and in the check of the plan alike.
+
+#### Starts and short cycling
+
+The energy of one start comes from `heat_pump.electrical.startup_energy_wh` and
+`heat_pump.electrical.startup_warmup_seconds` (the warm-up time at the compressor power of the slot,
+at most 900 s). Without either a start costs nothing, and the plan may switch the heat pump on and
+off from slot to slot: a quarter hour at full power, then off, then on again, wherever the price
+or the room temperature favours it by a fraction of a cent. EOS logs this once per heat pump at
+start-up. A warm-up time of 5 to 10 minutes is a realistic start loss of an air-to-water heat pump
+(pumps, compressor and refrigerant cycle settle, defrost and the water circuit warm up) and is
+usually enough to join the runs into a few long ones. Example of a house with underfloor heating
+and a 10 kW air-to-water heat pump over 24 hours: 8 starts without a start loss, 2 starts with
+`startup_warmup_seconds` 600, the share of the heat pump energy in the cheapest third of the slots
+falling from 81 % to 77 %. The start loss is energy; the wear of the compressor and a minimum run
+or pause time are not modelled. A heat source
 whose device
 cannot be set up (stale or missing measurement, no outdoor forecast, incomplete configuration) is
 left out: the batteries,
