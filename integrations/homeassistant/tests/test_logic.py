@@ -467,12 +467,24 @@ def test_modes_follow_the_planned_heat_and_room():
     modes = logic.derive_heating_modes(heat, room, target_c=21.0)
     assert modes == [
         logic.REDUCED,  # no heat
-        logic.NORMAL,  # heat, room ends at the target
-        logic.PREHEAT,  # room ends 0.3 K above the target
-        logic.FORCED,  # room ends 1.2 K above the target: much heat stored
-        logic.PREHEAT,  # 0.9 K above
-        logic.PREHEAT,  # last slot uses its own start value
+        logic.NORMAL,  # heat, room stays at the target
+        logic.PREHEAT,  # room rises and ends 0.3 K above the target
+        logic.FORCED,  # room rises and ends 1.2 K above the target: much heat stored
+        logic.NORMAL,  # room falls: heat only slows the cooling
+        logic.NORMAL,  # last slot: no end value, no storing known
     ]
+
+
+def test_holding_a_room_above_the_target_is_no_preheat():
+    """Evening of 19.12.2026: the plan holds 21.3 degC, then charges the floor at night."""
+    hold = [2333.0] * 4
+    hold_room = [21.25, 21.26, 21.28, 21.29, 21.30]
+    charge = [10000.0] * 4
+    charge_room = [21.21, 21.20, 21.21, 21.29, 21.37]
+    modes = logic.derive_heating_modes(hold + charge, hold_room[:4] + charge_room, 21.0)
+    assert modes[:4] == [logic.NORMAL] * 4  # rises by 0.01 K per slot at most: holding
+    assert modes[4:6] == [logic.NORMAL, logic.NORMAL]  # not yet warming
+    assert modes[6] == logic.PREHEAT  # 21.21 -> 21.29: stored above the target
 
 
 def test_upstream_plan_is_parsed_with_derived_modes_and_the_rod():
@@ -480,7 +492,8 @@ def test_upstream_plan_is_parsed_with_derived_modes_and_the_rod():
         heat=[0.0, 4000.0, 4000.0], room=[21.0, 21.0, 21.5], rod=[0.0, 3000.0, 50.0]
     )
     plan = logic.parse_plan(sol, "hp1", target_c=21.0, rod_device_id="rod")
-    assert [s.heating_mode for s in plan.slots] == [logic.REDUCED, logic.PREHEAT, logic.PREHEAT]
+    # rises from 21.0 to 21.5 in the second slot: stored; the last slot has no end value
+    assert [s.heating_mode for s in plan.slots] == [logic.REDUCED, logic.PREHEAT, logic.NORMAL]
     assert [s.dhw_mode for s in plan.slots] == [0.0, 2.0, 0.0]
     # Without the rod source the hot water stays unplanned.
     plain = logic.parse_plan(sol, "hp1", target_c=21.0)

@@ -74,6 +74,8 @@ class Plan:
 IDLE_HEAT_W = 50.0
 """Planned heat below this counts as off (REDUCED) [W]."""
 PREHEAT_MARGIN_K = 0.2
+# Planned rise of the room in one slot from which heat counts as stored [K]
+STORING_RISE_K = 0.02
 """Planned room temperature above the target by more than this: heat is stored (PREHEAT)."""
 FORCED_MARGIN_K = 1.0
 """Planned room temperature above the target by more than this: much heat is stored (FORCED)."""
@@ -89,9 +91,11 @@ def derive_heating_modes(
     """Heating mode per slot from the planned heat and room temperature of upstream EOS.
 
     - no heat: REDUCED;
-    - heat while the room is planned to end the slot above the target by more than
-      ``PREHEAT_MARGIN_K``: heat is stored, PREHEAT; above ``FORCED_MARGIN_K``: FORCED;
-    - other heat: NORMAL (the heating curve covers it).
+    - heat that warms the room by at least ``STORING_RISE_K`` in the slot while it ends
+      above the target by more than ``PREHEAT_MARGIN_K``: heat is stored, PREHEAT; above
+      ``FORCED_MARGIN_K``: FORCED;
+    - other heat: NORMAL (the heating curve covers it). Heat that only holds a room above
+      the target is no storing and stays NORMAL.
 
     The room temperature of a slot is the planned value at its start, so the end of a slot is
     the start of the next one; the last slot uses its own start.
@@ -104,10 +108,12 @@ def derive_heating_modes(
         if heat < IDLE_HEAT_W:
             modes.append(REDUCED)
             continue
-        end = room_c[index + 1] if index + 1 < len(room_c) else room_c[index]
-        if end is not None and end > target_c + FORCED_MARGIN_K:
+        start = room_c[index]
+        end = room_c[index + 1] if index + 1 < len(room_c) else None
+        storing = start is not None and end is not None and end - start >= STORING_RISE_K
+        if storing and end > target_c + FORCED_MARGIN_K:
             modes.append(FORCED)
-        elif end is not None and end > target_c + PREHEAT_MARGIN_K:
+        elif storing and end > target_c + PREHEAT_MARGIN_K:
             modes.append(PREHEAT)
         else:
             modes.append(NORMAL)
