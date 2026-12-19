@@ -157,10 +157,28 @@ def _power_to_energy(rows: list[dict]) -> list[dict]:
     return rows
 
 
-def plan_rows(solution: Mapping[str, Any], device_id: str, rod_id: str = "") -> list[dict]:
+def _derive_modes(rows: list[dict], target_c: float) -> None:
+    """Heating mode per row from the planned heat of upstream EOS (no ``heating_mode``)."""
+    if not rows or any("heating_mode" in r for r in rows) or not any("heat_w" in r for r in rows):
+        return
+    from .logic import derive_heating_modes
+
+    modes = derive_heating_modes(
+        [r.get("heat_w") for r in rows], [r.get("room_c") for r in rows], target_c
+    )
+    for row, mode in zip(rows, modes):
+        if mode is not None:
+            row["heating_mode"] = mode
+
+
+def plan_rows(
+    solution: Mapping[str, Any], device_id: str, rod_id: str = "", target_c: float = 21.0
+) -> list[dict]:
     """Slot rows of the plan: house values, the heat pump ``device_id`` and its zones.
 
-    ``rod_id`` is the electric heater of the hot water tank (upstream thermal plan).
+    ``rod_id`` is the electric heater of the hot water tank (upstream thermal plan). Upstream
+    EOS plans heat, not modes: the heating mode is derived as EOS Control does for the
+    control (``target_c`` is the room target).
     """
     columns = dict(PLAN_COLUMNS)
     columns.update({f"{device_id}_{column}": key for column, key in DEVICE_COLUMNS.items()})
@@ -172,6 +190,7 @@ def plan_rows(solution: Mapping[str, Any], device_id: str, rod_id: str = "") -> 
             if isinstance(values, Mapping):
                 frame.setdefault(stamp, {}).update(values)
     rows = _rows(frame, columns, soc=True, zone_prefix=f"{device_id}_zone_")
+    _derive_modes(rows, target_c)
     return _power_to_energy(rows)
 
 
@@ -330,6 +349,7 @@ def build_charts(
     now: datetime,
     tz: tzinfo,
     rod_id: str = "",
+    target_c: float = 21.0,
 ) -> Charts:
     """Update ``memory`` with the plan in ``solution`` and compute the chart series.
 
@@ -342,7 +362,7 @@ def build_charts(
         generated = parse_time(solution.get("generated_at"))
         if generated is not None:
             memory.generated_at = generated
-        new_rows = plan_rows(solution, device_id, rod_id)
+        new_rows = plan_rows(solution, device_id, rod_id, target_c)
         charts.forecast = forecast_rows(solution)
         charts.forecast_hourly = hourly(
             charts.forecast, tz, mean_keys=("price_amt_kwh", "feed_in_amt_kwh", "outdoor_c")

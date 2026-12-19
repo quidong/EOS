@@ -173,5 +173,24 @@ def test_planned_power_of_upstream_eos_becomes_energy_per_slot():
     assert plan[0]["rod_wh"] == 750.0
     assert plan[0]["load_wh"] == 100.0
     assert not any(k.endswith("_w") for k in plan[0])
+    assert plan[0]["heating_mode"] == 1  # heat without a room above the target: NORMAL
     hourly = charts.hourly(plan, UTC)
     assert hourly[0]["heat_pump_kwh"] == 2.0 and hourly[0]["rod_kwh"] == 3.0
+
+
+def test_heating_mode_of_upstream_eos_is_derived_for_the_plan_rows():
+    stamps = [(H0 + timedelta(minutes=15 * i)).isoformat() for i in range(3)]
+    heat = [0.0, 4000.0, 4000.0]
+    room = [21.0, 21.0, 22.5]
+    sol = {
+        "solution": {"data": {t: {"load_energy_wh": 100.0} for t in stamps}},
+        "prediction": {
+            "data": {
+                t: {"hp1_planned_heat_w": q, "hp1_room_temperature_c": c}
+                for t, q, c in zip(stamps, heat, room)
+            }
+        },
+    }
+    modes = [r["heating_mode"] for r in charts.plan_rows(sol, "hp1", target_c=21.0)]
+    assert modes[0] == 0  # no heat: REDUCED
+    assert modes[1] == 4  # room ends the slot 1.5 K above the target: FORCED

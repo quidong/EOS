@@ -294,6 +294,7 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
             now,
             dt_util.get_default_time_zone(),
             str(self.option(CONF_ROD_DEVICE) or ""),
+            float(self.option(CONF_ROOM_TARGET)),
         )
         if solution is not None and charts.forecast:
             if self.forecast_memory.update(charts.forecast, now):
