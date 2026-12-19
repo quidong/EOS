@@ -229,7 +229,15 @@ def hint_missing_start_loss(device_id: str, heat_pump: HeatPumpConfiguration) ->
 
     Without ``electrical.startup_energy_wh`` or ``electrical.startup_warmup_seconds`` a start
     is free for the optimizer, which may then switch the heat pump on and off from slot to
-    slot (short cycling). Returns True if the hint was logged now.
+    slot (short cycling).
+
+    Args:
+        device_id: Device id of the heat source.
+        heat_pump: Heat pump configuration of the heat source.
+
+    Returns:
+        True if the hint was logged now, False if the heat pump prices its starts or was
+        already named.
     """
     electrical = heat_pump.electrical
     if (electrical is not None and electrical.startup_modelled) or device_id in _START_LOSS_HINTED:
