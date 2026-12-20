@@ -7,7 +7,11 @@ Upstream EOS plans heat per slot, not heating modes. When the solution has no
 (`logic.derive_heating_modes`): no heat → REDUCED; heat that warms the room by at least 0.02 K in
 the slot while it ends more than 0.2 K above the room target (option `room_target_c`) → PREHEAT,
 more than 1.0 K → FORCED; other heat → NORMAL. Heat that only holds a room above the target is no
-storing and stays NORMAL, so the heating curve is not raised in expensive hours. The SG Ready mapping per mode stays as configured. With the option
+storing and stays NORMAL, so the heating curve is not raised in expensive hours. A floor heating
+stores a charge in the screed first and the room follows an hour or more later, so a planned heat of
+at least `preheat_heat_w` (default 6000 W, 0 = off) is PREHEAT, too, even while the room does not
+rise yet; set it clearly above the heat the heating curve delivers at NORMAL and below the maximum
+heat of the heat pump. The SG Ready mapping per mode stays as configured. With the option
 `rod_device_id` a planned heat of that EOS heat source (≥ 100 W) is a hot water charge with the
 heating rod (`dhw_mode` 2). The thermal plan of upstream EOS is in the `prediction` frame of the
 solution; EOS Control reads both frames. The history comes from the Home Assistant recorder (see

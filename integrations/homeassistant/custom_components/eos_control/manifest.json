@@ -8,7 +8,7 @@
   "integration_type": "service",
   "iot_class": "local_polling",
   "requirements": [],
-  "version": "0.9.3",
+  "version": "0.9.4",
   "after_dependencies": [
     "recorder"
   ]

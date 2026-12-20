@@ -55,6 +55,7 @@ from .const import (
     CONF_NAME,
     CONF_PLAN_ENTITIES,
     CONF_PLAN_MAX_AGE,
+    CONF_PREHEAT_HEAT,
     CONF_REDUCED_SETPOINT_ENTITY,
     CONF_REDUCTION_LOCK_ENTITY,
     CONF_ROD_DEVICE,
@@ -236,6 +237,11 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
     def option(self, key: str) -> Any:
         return self.entry.options.get(key, DEFAULTS.get(key))
 
+    def _preheat_heat_w(self) -> Optional[float]:
+        """Planned heat from which a slot is PREHEAT (upstream EOS); None = off."""
+        value = float(self.option(CONF_PREHEAT_HEAT) or 0)
+        return value if value > 0 else None
+
     def settings(self) -> Settings:
         return Settings(
             sg_by_mode={
@@ -299,6 +305,7 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
             dt_util.get_default_time_zone(),
             str(self.option(CONF_ROD_DEVICE) or ""),
             float(self.option(CONF_ROOM_TARGET)),
+            self._preheat_heat_w(),
         )
         if solution is not None and charts.forecast:
             if self.forecast_memory.update(charts.forecast, now):
@@ -804,6 +811,7 @@ class EosControlCoordinator(DataUpdateCoordinator[ControlData]):
                     self.heat_pump_id,
                     target_c=float(self.option(CONF_ROOM_TARGET)),
                     rod_device_id=str(self.option(CONF_ROD_DEVICE) or "") or None,
+                    preheat_heat_w=self._preheat_heat_w(),
                 ),
                 solution,
                 None,

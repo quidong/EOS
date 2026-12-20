@@ -77,6 +77,7 @@
           "measurement_interval_min": "Messwerte senden alle",
           "plan_entities": "Plan-Spalten als Entitäten (sensor.eos_…)",
           "room_target_c": "Raumziel (Upstream-EOS: Modus aus der geplanten Wärme)",
+          "preheat_heat_w": "Vorheizen ab geplanter Wärme (Upstream-EOS, 0 = aus)",
           "rod_device_id": "Heizstab-Quelle in EOS (Upstream-EOS, leer = keiner)",
           "history_days": "Historie: Tage für die Kennzahlen",
           "forecast_lead_hours": "Historie: Vorlaufzeit der Prognose (h)",

@@ -487,6 +487,31 @@ def test_holding_a_room_above_the_target_is_no_preheat():
     assert modes[6] == logic.PREHEAT  # 21.21 -> 21.29: stored above the target
 
 
+def test_a_charge_of_the_screed_is_preheat_before_the_room_rises():
+    """Night of 20.12.2026: 10 kW from 02:00, the room rises only an hour later."""
+    heat = [3000.0, 3000.0, 10000.0, 10000.0, 10000.0, 5683.0, 0.0]
+    room = [21.24, 21.24, 21.23, 21.23, 21.24, 21.25, 21.25]
+    without = logic.derive_heating_modes(heat, room, 21.0)
+    assert without[2:5] == [logic.NORMAL] * 3  # the room rule alone misses the charge
+    modes = logic.derive_heating_modes(heat, room, 21.0, preheat_heat_w=6000.0)
+    assert modes == [
+        logic.NORMAL,  # 3 kW: the heating curve covers it
+        logic.NORMAL,
+        logic.PREHEAT,  # 10 kW: stored in the screed
+        logic.PREHEAT,
+        logic.PREHEAT,
+        logic.NORMAL,  # 5.7 kW: below the threshold, the room does not rise
+        logic.REDUCED,
+    ]
+
+
+def test_planned_heat_threshold_off_by_default_in_the_parser():
+    sol = upstream_solution(heat=[10000.0, 10000.0], room=[21.0, 21.0])
+    assert [s.heating_mode for s in logic.parse_plan(sol, "hp1").slots] == [logic.NORMAL] * 2
+    plan = logic.parse_plan(sol, "hp1", preheat_heat_w=6000.0)
+    assert [s.heating_mode for s in plan.slots] == [logic.PREHEAT] * 2
+
+
 def test_upstream_plan_is_parsed_with_derived_modes_and_the_rod():
     sol = upstream_solution(
         heat=[0.0, 4000.0, 4000.0], room=[21.0, 21.0, 21.5], rod=[0.0, 3000.0, 50.0]

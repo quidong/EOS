@@ -44,6 +44,7 @@ CONF_HYSTERESIS = "reduction_hysteresis_k"
 CONF_MIN_VALID_ROOMS = "min_valid_rooms"
 CONF_MAX_ROOM = "max_room_c"
 CONF_ROOM_TARGET = "room_target_c"
+CONF_PREHEAT_HEAT = "preheat_heat_w"
 CONF_ROD_DEVICE = "rod_device_id"
 CONF_AIRING_RUN_ON = "airing_run_on_min"
 CONF_HOLIDAY_FLOOR = "holiday_floor_c"
@@ -89,6 +90,7 @@ DEFAULTS = {
     CONF_MIN_VALID_ROOMS: 1,
     CONF_MAX_ROOM: 23.5,
     CONF_ROOM_TARGET: 21.0,
+    CONF_PREHEAT_HEAT: 6000,
     CONF_ROD_DEVICE: "",
     CONF_AIRING_RUN_ON: 30,
     CONF_HOLIDAY_FLOOR: 16.0,

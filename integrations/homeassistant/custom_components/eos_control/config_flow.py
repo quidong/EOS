@@ -54,6 +54,7 @@ from .const import (
     CONF_NAME,
     CONF_PLAN_ENTITIES,
     CONF_PLAN_MAX_AGE,
+    CONF_PREHEAT_HEAT,
     CONF_REDUCED_SETPOINT_ENTITY,
     CONF_REDUCTION_LOCK_ENTITY,
     CONF_ROD_DEVICE,
@@ -370,6 +371,7 @@ RULE_KEYS = (
     CONF_MIN_VALID_ROOMS,
     CONF_MAX_ROOM,
     CONF_ROOM_TARGET,
+    CONF_PREHEAT_HEAT,
     CONF_ROD_DEVICE,
     CONF_AIRING_RUN_ON,
     CONF_HOLIDAY_FLOOR,
@@ -487,6 +489,9 @@ class EosControlOptionsFlow(OptionsFlow):
                 ),
                 vol.Required(CONF_ROOM_TARGET, default=options[CONF_ROOM_TARGET]): _number(
                     15, 26, 0.5, "°C"
+                ),
+                vol.Required(CONF_PREHEAT_HEAT, default=options[CONF_PREHEAT_HEAT]): _number(
+                    0, 30000, 500, "W"
                 ),
                 vol.Optional(CONF_ROD_DEVICE, default=options[CONF_ROD_DEVICE]): str,
                 vol.Required(CONF_AIRING_RUN_ON, default=options[CONF_AIRING_RUN_ON]): _number(

@@ -77,6 +77,7 @@
           "measurement_interval_min": "Send measurements every",
           "plan_entities": "Plan columns as entities (sensor.eos_…)",
           "room_target_c": "Room target (upstream EOS: modes from the planned heat)",
+          "preheat_heat_w": "PREHEAT from planned heat (upstream EOS, 0 = off)",
           "rod_device_id": "Heating rod source in EOS (upstream EOS, empty = none)",
           "history_days": "History: days for the key figures",
           "forecast_lead_hours": "History: forecast lead time (h)",

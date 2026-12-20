@@ -87,6 +87,7 @@ def derive_heating_modes(
     heat_w: list[Optional[float]],
     room_c: list[Optional[float]],
     target_c: float,
+    preheat_heat_w: Optional[float] = None,
 ) -> list[Optional[int]]:
     """Heating mode per slot from the planned heat and room temperature of upstream EOS.
 
@@ -94,6 +95,9 @@ def derive_heating_modes(
     - heat that warms the room by at least ``STORING_RISE_K`` in the slot while it ends
       above the target by more than ``PREHEAT_MARGIN_K``: heat is stored, PREHEAT; above
       ``FORCED_MARGIN_K``: FORCED;
+    - heat of at least ``preheat_heat_w`` (well above what the heating curve delivers):
+      PREHEAT even while the room does not rise yet. A floor heating stores such heat in
+      the screed first; the room follows an hour or more later, too late for the rule above;
     - other heat: NORMAL (the heating curve covers it). Heat that only holds a room above
       the target is no storing and stays NORMAL.
 
@@ -115,6 +119,8 @@ def derive_heating_modes(
             modes.append(FORCED)
         elif storing and end > target_c + PREHEAT_MARGIN_K:
             modes.append(PREHEAT)
+        elif preheat_heat_w and heat >= preheat_heat_w:
+            modes.append(PREHEAT)
         else:
             modes.append(NORMAL)
     return modes
@@ -126,6 +132,7 @@ def parse_plan(
     *,
     target_c: float = 21.0,
     rod_device_id: Optional[str] = None,
+    preheat_heat_w: Optional[float] = None,
 ) -> Plan:
     """Plan of ``device_id`` from the EOS solution (``/v1/energy-management/optimization/solution``).
 
@@ -164,7 +171,7 @@ def parse_plan(
     if slots and all(s.heating_mode is None for s in slots):
         heat_key = f"{device_id}_planned_heat_w"
         if any(heat_key in (rows[stamp] or {}) for stamp in rows):
-            _derive_from_heat(slots, rows, device_id, target_c, rod_device_id)
+            _derive_from_heat(slots, rows, device_id, target_c, rod_device_id, preheat_heat_w)
         else:
             raise ValueError(f"EOS plan contains no heat pump '{device_id}'.")
     slots.sort(key=lambda s: s.start)
@@ -196,6 +203,7 @@ def _derive_from_heat(
     device_id: str,
     target_c: float,
     rod_device_id: Optional[str],
+    preheat_heat_w: Optional[float] = None,
 ) -> None:
     """Fill the modes of the slots from the planned heat of upstream EOS (in place)."""
     by_start = {}
@@ -206,7 +214,7 @@ def _derive_from_heat(
     ordered = [by_start.get(slot.start, {}) for slot in slots]
     heat = [_number(row.get(f"{device_id}_planned_heat_w")) for row in ordered]
     room = [_number(row.get(f"{device_id}_room_temperature_c")) for row in ordered]
-    modes = derive_heating_modes(heat, room, target_c)
+    modes = derive_heating_modes(heat, room, target_c, preheat_heat_w)
     for slot, mode, row in zip(slots, modes, ordered):
         slot.heating_mode = mode
         if rod_device_id:
